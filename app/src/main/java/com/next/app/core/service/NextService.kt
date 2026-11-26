@@ -1,0 +1,35 @@
+package com.next.app.core.service
+
+/**
+ * Contrat d'un service Next. Pour en ajouter un :
+ *  1. créer une classe qui implémente cette interface (annotée `@Singleton` + `@Inject constructor`) ;
+ *  2. l'enregistrer dans `di/ServicesModule.kt` (une ligne `@Binds @IntoSet`).
+ * Rien d'autre à modifier : registre, éditeur et moteur le découvrent automatiquement.
+ */
+interface NextService {
+    /** Identifiant stable, stocké dans le JSON (`"speaker"`). Ne jamais le renommer après publication. */
+    val id: String
+
+    /** Nom affiché dans l'éditeur. */
+    val displayName: String
+
+    /** Courte description affichée dans le sélecteur de service. */
+    val description: String
+
+    /** Schéma des paramètres d'entrée nommés. */
+    val parameters: List<ParamSpec> get() = emptyList()
+
+    /** Permissions Android à obtenir *avant* l'exécution (ex. `RECORD_AUDIO`). */
+    val requiredPermissions: List<String> get() = emptyList()
+
+    /**
+     * Exécute le service. Fonction `suspend` : doit être **annulable** (respecter la coopération
+     * des coroutines) afin que le bouton « Arrêter » libère immédiatement micro / haut-parleur.
+     *
+     * Peut lancer une [NextException] ; toute autre exception sera encapsulée par l'engine.
+     */
+    suspend fun execute(context: ExecutionContext, params: ServiceParams): ServiceResult
+
+    /** Libère les ressources lourdes (TTS, recognizer…). Appelé quand l'écran d'exécution est fermé. */
+    fun release() {}
+}
