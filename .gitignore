@@ -12,3 +12,4 @@
 *.keystore
 *.jks
 app/build/
+.vscode
