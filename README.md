@@ -1,300 +1,332 @@
-# Next — composez des « activities » à partir de services
+<p align="center">
+  <img src="design/logo.svg" width="280" alt="Next">
+</p>
 
-Application Android (Kotlin, Jetpack Compose) à **architecture orientée services**.
-Une *activity* est une séquence ordonnée d'appels de services (`listener`, `speaker`, …) qui partagent
-des **variables globales** (`$WORD`). Les activities sont éditées dans l'app et stockées en JSON.
+<h3 align="center">Say it. Chain it. Measure it.</h3>
 
-Exemple : *« dis bonjour »* → `speaker("Say next to continue")` → `listener` (attend « next ») → `speaker("The word is $WORD")` ×2.
+<p align="center">
+  <a href="https://github.com/LugolBis/Next/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/LugolBis/Next"></a>
+  <a href="https://github.com/LugolBis/Next/actions/workflows/build.yml"><img alt="Build" src="https://github.com/LugolBis/Next/actions/workflows/build.yml/badge.svg"></a>
+  <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white">
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white">
+</p>
+
+<p align="center">
+  <a href="#getting-started">Getting Started</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#cicd-and-fork-notes">CI/CD &amp; fork notes</a>
+</p>
 
 ---
 
-## 1. Démarrage
+**Next turns your phone into a programmable, voice-driven lab.** Snap small *services* together - listen for a word, speak, timestamp, record, visualise - into **activities**, then run them hands-free, even with the screen off.
+
+How fast do you *really* react? Say "next" and Next tells you, to the millisecond, run after run, with charts to prove it.
+
+## Why you'll like it
+
+- 🧩 **Compose, don't code.** Build an activity by stacking services in a visual editor. Variables (`$T0`, `$WORD`) flow from one step to the next.
+- 🎙️ **Always listening.** The Listener runs as an Android foreground service, so it keeps working while your screen is locked.
+- 📊 **Analytics built in.** Persist any variable of any run, then explore min / max / average / median, deltas between timestamps and run cadence on custom dashboards.
+- 🔒 **Private by design.** Everything stays on your device (JSON + SQLite). One tap exports a full backup.
+- 🔌 **Truly extensible.** A new service is **one Kotlin class and one line of wiring**. No core changes.
+- 🚀 **CI included.** Every push produces an installable APK; every tag produces a GitHub Release.
+- 📦​ **Update safe.** You can easily update the application without fear data or configuration lost.
+
+## What's in the box
+
+| Service | What it does | Output you can reuse |
+|---|---|---|
+| `listener` | Waits for a keyword (default *"next"*), screen on or off | Timestamp of the detection |
+| `speaker` | Reads text aloud (English text-to-speech) | - |
+| `clock` | Current time (Europe/Paris by default; ISO-8601 or epoch millis) | Timestamp |
+| `wait` | Pauses for N seconds | - |
+| `bi` | Saves chosen variables of the current run to local SQLite | Run key |
+| `dashboard` | Evaluates a dashboard and summarises it in text | Summary text |
+
+---
+
+## Getting Started
+
+### 1. Install the app
+
+| Channel | Built from | Get it |
+|---|---|---|
+| **Release** (recommended) | Tagged versions `vX.Y.Z` | 📦 [**Latest release**](https://github.com/LugolBis/Next/releases/latest) → download `Next-<version>.apk` from *Assets* · [all releases](https://github.com/LugolBis/Next/releases) |
+| **Debug** (bleeding edge) | Every push to `main` | 🛠️ [**Latest debug build**](https://github.com/LugolBis/Next/actions/workflows/build.yml?query=branch%3Amain) → open the newest green run → *Artifacts* → `next-debug-apk` |
+
+> **Replace the placeholders once.** The links in this README point to `LugolBis/Next`. After forking or cloning, run
+> `sed -i 's#LugolBis/Next#your-user/your-repo#g' README.md`.
+
+> **Good to know.** GitHub only lets *signed-in* users download Actions artifacts (they also expire after 30 days). Releases are public and permanent. If you want a login-free link to the latest debug build, see [CI/CD and fork notes](#cicd-and-fork-notes).
+
+**Sideload it**
+
+1. Download the `.apk` on your phone (or copy it over).
+2. Allow *Install unknown apps* for your browser / file manager when Android asks.
+3. Open the APK and tap **Install** - or, from a computer: `adb install -r Next-<version>.apk`.
+4. On first run, allow the **microphone** and **notifications** (Android 13+).
+
+Updating? Install the new APK **over** the old one: your activities, dashboards and runs are kept, as long as both APKs are signed with the same key (details in [CI/CD and fork notes](#cicd-and-fork-notes)).
+
+*Requirements: Android 8.0+ (API 26). A real device is strongly recommended - speech recognition and text-to-speech rely on Google services and on the English voice being installed.*
+
+### 2. Build your first activity (60 seconds)
+
+Let's measure a reaction time. Open the **Next** tab, tap **+**, and add these steps:
+
+| # | Service | Parameters | Store output in variable |
+|---|---|---|---|
+| 1 | `speaker` | `text` = `Say next now` | - |
+| 2 | `clock` | *(defaults)* | `T0` |
+| 3 | `listener` | *(defaults)* | `T_DETECT` |
+| 4 | `bi` | `variables_a_stocker` = `["$T0", "$T_DETECT"]` | - |
+
+Tap ▶, say "next", repeat a few times. Then open the **Previous** tab → **+** → pick your activity → *Add a metric* → **Delta between two variables** (`T0` → `T_DETECT`, chart: *Bars*). That's your reaction-time dashboard.
+
+**Variables in 30 seconds.** Write `$NAME` or `${NAME}` in any parameter; Next substitutes it before the service runs (`$$` gives a literal `$`). Each step can store its output in a named variable that every later step can read.
+
+### 3. Run it from source
 
 ```bash
-# 1) Une seule fois : générer le wrapper Gradle (gradlew + gradle-wrapper.jar, non versionnés ici)
-gradle wrapper --gradle-version 8.9          # ou ouvrir le projet dans Android Studio
-
-# 2) Build + tests + installation sur appareil
-./gradlew testDebugUnitTest
-./gradlew installDebug
+git clone https://github.com/LugolBis/Next.git && cd Next
+gradle wrapper --gradle-version 8.9        # once - or just open the folder in Android Studio
+./gradlew testDebugUnitTest installDebug   # unit tests, then install on the connected device
 ```
 
-Prérequis : JDK 17, Android SDK 35. `minSdk 26`, `targetSdk 35`
-(le Play Store exige un `targetSdk` récent : à relever lors de la publication).
+You need JDK 17 and the Android SDK (platform 35).
 
-> **Appareil réel recommandé** : la reconnaissance vocale et le TTS dépendent des services Google
-> (voix anglaise installée : *Paramètres → Synthèse vocale*). Ils sont souvent absents des émulateurs.
+### 4. Add your own service
 
----
+A service is a Kotlin class that implements one small interface. Next discovers it, lists it in the editor, generates its parameter form, validates its inputs, handles permissions and errors, and runs it in sequence. All you write is the *what*.
 
-## 2. Architecture
-
-### 2.1 Vue d'ensemble
-
-```mermaid
-flowchart LR
-  subgraph UI["ui — Jetpack Compose + ViewModels"]
-    List[ActivityListScreen]
-    Editor[ActivityEditorScreen]
-    Run[RunScreen]
-  end
-  subgraph Core["core — Kotlin pur (testable en JVM)"]
-    Model["Activity · ServiceCall · Variable"]
-    Engine[ActivityEngine]
-    Resolver[VariableResolver]
-    Validator[ActivityValidator]
-    Registry[ServiceRegistry]
-    Contract["«interface» NextService"]
-  end
-  subgraph Services["services — implémentations"]
-    Listener[ListenerService<br/>SpeechRecognizer]
-    Speaker[SpeakerService<br/>TextToSpeech]
-    Wait[WaitService]
-  end
-  subgraph Storage["storage"]
-    Repo[JsonActivityRepository] --> File[("filesDir/activities.json")]
-  end
-  DI{{"di — Hilt<br/>@Binds @IntoSet"}}
-
-  List --> Repo
-  Editor --> Repo
-  Editor --> Validator
-  Run --> Engine
-  Engine --> Registry
-  Engine --> Resolver
-  Registry --> Contract
-  Listener -.implémente.-> Contract
-  Speaker -.implémente.-> Contract
-  Wait -.implémente.-> Contract
-  DI -.injecte l'ensemble des services.-> Registry
-```
-
-**Règle de dépendance** : `ui → core ← services / storage`. Le `core` ne dépend d'aucune classe Android
-(le `Context` est injecté dans les services qui en ont besoin) ; c'est ce qui permet de tester
-l'engine et la résolution de variables sans émulateur.
-
-### 2.2 Flux d'exécution d'une activity
-
-```mermaid
-sequenceDiagram
-  participant UI as RunScreen / RunViewModel
-  participant E as ActivityEngine
-  participant R as ServiceRegistry
-  participant S as NextService
-
-  UI->>E: missingPermissions(activity)
-  UI->>UI: demande RECORD_AUDIO si besoin
-  UI->>E: run(activity) : Flow<ExecutionEvent>
-  loop pour chaque étape (arrêt à la 1re erreur)
-    E-->>UI: StepStarted
-    E->>R: require(serviceId)
-    E->>E: vérifier les permissions
-    E->>E: params : défaut → $VARIABLES → validation du type
-    E->>S: execute(context, params)
-    S-->>E: Success(output?) / exception
-    E->>E: output → variable de sortie (si définie)
-    E-->>UI: StepSucceeded / StepFailed
-  end
-  E-->>UI: Finished(success)
-```
-
-### 2.3 Choix techniques
-
-| Sujet | Choix | Justification |
-|---|---|---|
-| UI | Jetpack Compose + Material 3 | Recommandé ; état hoisté dans des ViewModels. |
-| DI | **Hilt** | Vérifié à la compilation (une dépendance manquante casse le build, pas l'app) et surtout le **multibinding** `@Binds @IntoSet` : le `ServiceRegistry` reçoit *tous* les services déclarés → ajouter un service = 1 classe + 1 ligne, sans toucher au cœur. Koin serait plus léger mais vérifie au runtime. |
-| Asynchrone | Coroutines + Flow | `execute` est `suspend` (annulable) ; l'engine expose un `Flow<ExecutionEvent>`. |
-| JSON | kotlinx.serialization | Natif Kotlin, sans réflexion, compatible R8. |
-| Services de base | `SpeechRecognizer` / `TextToSpeech` | API Android natives, gratuites, sans bibliothèque tierce. |
-
----
-
-## 3. Structure du projet
-
-```
-Next/
-├── .github/workflows/build.yml          # CI/CD : tests, APK debug/release, GitHub Release
-├── build.gradle.kts · settings.gradle.kts · gradle.properties
-├── gradle/libs.versions.toml            # versions centralisées
-└── app/
-    ├── build.gradle.kts · proguard-rules.pro
-    └── src/
-        ├── main/
-        │   ├── AndroidManifest.xml       # RECORD_AUDIO + <queries> (SpeechRecognizer / TTS)
-        │   ├── res/ …
-        │   └── java/com/next/app/
-        │       ├── NextApplication.kt · MainActivity.kt
-        │       ├── core/                         # ★ Kotlin pur
-        │       │   ├── service/  NextService.kt · ServiceModel.kt (ParamSpec, ServiceParams, ServiceResult…) · NextErrors.kt
-        │       │   ├── model/    Activity.kt (Activity, ServiceCall, Variable) · SampleActivities.kt
-        │       │   ├── registry/ ServiceRegistry.kt
-        │       │   ├── engine/   ActivityEngine.kt · VariableResolver.kt · ActivityValidator.kt · ExecutionEvent.kt
-        │       │   └── permission/ PermissionChecker.kt
-        │       ├── services/     ListenerService.kt · SpeakerService.kt · WaitService.kt
-        │       ├── storage/      ActivityRepository.kt · JsonActivityRepository.kt · ActivitiesFile.kt
-        │       ├── platform/     AndroidPermissionChecker.kt
-        │       ├── di/           ServicesModule.kt (★ enregistrement) · AppModule.kt
-        │       └── ui/           theme/ · navigation/ · list/ · editor/ · run/
-        └── test/java/com/next/app/
-            ├── core/    VariableResolverTest.kt · ActivityEngineTest.kt
-            └── storage/ JsonActivityRepositoryTest.kt
-```
-
----
-
-## 4. Concepts clés
-
-### Contrat d'un service
+#### The service contract
 
 ```kotlin
 interface NextService {
-    val id: String                       // "speaker" — stable, stocké dans le JSON
-    val displayName: String
-    val description: String
-    val parameters: List<ParamSpec>      // schéma : nom, type, obligatoire, défaut
-    val requiredPermissions: List<String>
+    val id: String                                   // stable key stored in JSON, e.g. "random"
+    val displayName: String                          // name shown in the editor
+    val description: String                          // one-liner shown in the service picker
+    val parameters: List<ParamSpec> get() = emptyList()          // the input schema
+    val requiredPermissions: List<String> get() = emptyList()    // Android permissions to obtain before running
+    val requiresForeground: Boolean get() = false                // keep running with the screen off
     suspend fun execute(context: ExecutionContext, params: ServiceParams): ServiceResult
-    fun release() {}
+    fun release() {}                                 // free heavy resources (called after each run)
 }
 ```
 
-### Variables
+| Piece | What you need to know |
+|---|---|
+| `ParamSpec(name, type, required, defaultValue, description)` | One named input. `type` is `STRING`, `INT`, `DECIMAL` or `BOOLEAN`. Defaults are applied and types are checked **before** `execute` is called. |
+| `ServiceParams` | The resolved inputs: `string("x")`, `int("x")`, `double("x")`, `boolean("x")`. `$VARIABLES` are already substituted. |
+| `ExecutionContext` | Read-only snapshot: `activityId`, `activityName`, `variables` (globals + earlier outputs), `runStartedAtMillis`. |
+| `ServiceResult` | `Success(output)` - the optional `output` string lands in the variable the user named for that step. Or throw. |
+| Errors | Throw a `NextException` (`InvalidParameterException`, `ServiceUnavailableException`, `ServiceTimeoutException`, `PermissionDeniedException`…). The message is shown on the run screen and the activity stops cleanly. Any other exception is wrapped for you. |
+| `requiresForeground` | `true` makes any activity containing your service run under a foreground service (persistent notification, wake lock), so it survives a locked screen. |
 
-* Définies au niveau de l'activity : `WORD = "hello"`.
-* Référencées dans n'importe quel paramètre : `$WORD` ou `${WORD}` (utile collé à du texte : `${WORD}s`).
-* `$$` produit un `$` littéral ; `$5` reste inchangé. La substitution n'est pas récursive.
-* Une variable inconnue **échoue l'étape** avec un message clair (`Variable non définie : $WORD`).
-* **Sortie de service** : si une étape renseigne « Stocker la sortie dans la variable » (`HEARD`), les étapes suivantes peuvent utiliser `$HEARD` (ex. le texte entendu par `listener`).
+**Rules of the road**
 
-### Paramètres des services fournis
+- **The `id` is forever.** It is persisted in users' JSON; duplicates fail fast at startup.
+- **Be cancel-safe.** *Stop* cancels your coroutine. Use `delay`, `suspendCancellableCoroutine`, `invokeOnCancellation { … }` and release hardware promptly.
+- **Don't block the main thread.** Runs happen on `Dispatchers.Main.immediate`; hop to `withContext(Dispatchers.IO)` for heavy work.
+- **Services are singletons.** Create costly resources lazily and free them in `release()`.
+- **Need an Android `Context`?** Inject it: `@Inject constructor(@ApplicationContext private val context: Context)`.
+- **Outputs are strings.** Format them so other steps (and the BI statistics) can parse them.
 
-| Service | Paramètre | Type | Défaut | Rôle |
-|---|---|---|---|---|
-| `speaker` | `text` * | texte | — | Texte lu en anglais (voix TTS) |
-| | `speechRate` | décimal | `1.0` | Vitesse |
-| `listener` | `keyword` | texte | `next` | Mot à détecter |
-| | `language` | texte | `en-US` | Langue de reconnaissance |
-| | `timeoutSeconds` | entier | `0` | Abandon après N s (0 = infini) |
-| | `preferOffline` | booléen | `false` | Préférer l'hors-ligne |
-| `wait` | `seconds` * | décimal | — | Pause |
+#### Step 1 - Write the service
 
-Utiliser `listener` **depuis du code Kotlin** (hors activity) : `listenerService.detections("next")` renvoie un `Flow<String>` qui émet à chaque détection.
-
-### Format JSON (`filesDir/activities.json`, versionné)
-
-```json
-{
-    "version": 1,
-    "activities": [
-        {
-            "id": "demo-activity",
-            "name": "Démo : dis « next »",
-            "description": "",
-            "variables": [ { "name": "WORD", "value": "hello" } ],
-            "steps": [
-                { "id": "…", "serviceId": "speaker", "params": { "text": "Say next to continue" } },
-                { "id": "…", "serviceId": "listener", "params": {}, "outputVariable": "HEARD" },
-                { "id": "…", "serviceId": "speaker", "params": { "text": "The word is $WORD" } },
-                { "id": "…", "serviceId": "speaker", "params": { "text": "I repeat: ${WORD}" } }
-            ]
-        }
-    ]
-}
-```
-
-Écriture atomique (fichier `.tmp` puis renommage) ; fichier illisible ou de version future → copié en `activities.json.corrupt`, rien n'est perdu.
-Pour faire évoluer le format : incrémenter `ActivitiesFile.CURRENT_VERSION` et compléter `migrate()`.
-
----
-
-## 5. Guide : ajouter un nouveau service (≈ 5 minutes)
-
-**Checklist**
-
-1. [ ] Créer `app/src/main/java/com/next/app/services/MonService.kt` implémentant `NextService`, annoté `@Singleton` avec un `@Inject constructor(...)`.
-2. [ ] Choisir un `id` **unique et définitif** (ex. `"vibrator"`).
-3. [ ] Déclarer les `parameters` (nom, type, obligatoire, défaut) → l'éditeur affiche automatiquement les champs.
-4. [ ] Déclarer `requiredPermissions` si besoin → l'engine/l'UI gèrent la demande.
-5. [ ] Dans `execute` : lire les paramètres via `params.string/int/double/boolean`, lancer une `NextException` en cas d'erreur, et rester **annulable** (`delay`, `suspendCancellableCoroutine`…).
-6. [ ] Libérer les ressources lourdes dans `release()`.
-7. [ ] Enregistrer le service dans `di/ServicesModule.kt` : `@Binds @IntoSet abstract fun monService(impl: MonService): NextService`
-8. [ ] (Recommandé) Ajouter un test unitaire.
-
-**Exemple minimal** — c'est exactement `WaitService.kt` :
+Create `app/src/main/java/com/next/app/services/RandomService.kt`:
 
 ```kotlin
+package com.next.app.services
+
+import com.next.app.core.service.*
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.random.Random
+
 @Singleton
-class WaitService @Inject constructor() : NextService {
-    override val id = "wait"
-    override val displayName = "Wait"
-    override val description = "Attend un nombre de secondes."
+class RandomService @Inject constructor() : NextService {
+    override val id = "random"
+    override val displayName = "Random"
+    override val description = "Returns a random integer between min and max (inclusive)."
     override val parameters = listOf(
-        ParamSpec("seconds", ParamType.DECIMAL, description = "Durée de la pause en secondes"),
+        ParamSpec("min", ParamType.INT, required = false, defaultValue = "1", description = "Lower bound (inclusive)"),
+        ParamSpec("max", ParamType.INT, required = false, defaultValue = "6", description = "Upper bound (inclusive)"),
     )
 
     override suspend fun execute(context: ExecutionContext, params: ServiceParams): ServiceResult {
-        val seconds = params.double("seconds")
-        if (seconds < 0) throw InvalidParameterException("seconds", "doit être positif ou nul")
-        delay((seconds * 1000).toLong())          // annulable
-        return ServiceResult.Success()            // ou Success(output = "…") pour alimenter une variable
+        val min = params.int("min")
+        val max = params.int("max")
+        if (min > max) throw InvalidParameterException("max", "must be greater than or equal to min")
+        return ServiceResult.Success(output = Random.nextInt(min, max + 1).toString())
     }
 }
 ```
 
+#### Step 2 - Register it
+
+In `app/src/main/java/com/next/app/di/ServicesModule.kt`, add the import and **one line**:
+
 ```kotlin
-// di/ServicesModule.kt — la seule ligne à ajouter
-@Binds @IntoSet abstract fun wait(impl: WaitService): NextService
+@Binds @IntoSet abstract fun random(impl: RandomService): NextService
 ```
 
-Aucun autre fichier à modifier : registre, éditeur, validation et moteur le découvrent seuls.
+That's the whole integration: Hilt collects every `@IntoSet` binding into the service registry. No other file changes.
+
+#### Step 3 - Declare permissions or background needs (only if applicable)
+
+- Android permission → add it to `requiredPermissions` (Next requests it at run time) **and** to `AndroidManifest.xml`.
+- Must work with the screen off → `override val requiresForeground = true`.
+  > The bundled foreground service is declared with type `microphone`. If your service needs another type (location, camera…), update `android:foregroundServiceType` in the manifest, the matching `FOREGROUND_SERVICE_*` permission, and the type passed in `RunForegroundService`.
+
+#### Step 4 - Test it
+
+The contract is plain Kotlin, so a JVM test is enough - `app/src/test/java/com/next/app/services/RandomServiceTest.kt`:
+
+```kotlin
+class RandomServiceTest {
+    @Test fun `returns a value within bounds`() = runTest {
+        val result = RandomService().execute(
+            ExecutionContext(activityId = "a", activityName = "a", variables = emptyMap(), runStartedAtMillis = 0),
+            ServiceParams(mapOf("min" to "3", "max" to "3")),
+        ) as ServiceResult.Success
+        assertEquals("3", result.output)
+    }
+}
+```
+
+#### Step 5 - Use it
+
+Reinstall, open the activity editor and pick **Random** in the service list. Store its output in `DICE`, add a `speaker` with `You rolled $DICE`, add `DICE` to `bi`, and chart it with a dashboard's *Statistics of a variable* metric. Your service is now a first-class citizen.
+
+### 5. Forking and shipping your own build?
+
+Read **[CI/CD and fork notes ↓](#cicd-and-fork-notes)** first - it covers signing, data safety across updates, secrets, and the guard rails you'll want to keep.
 
 ---
 
-## 6. Bonnes pratiques et points d'attention
+## Architecture
 
-**Permissions**
-* `RECORD_AUDIO` est demandée **à l'exécution**, juste avant le démarrage, uniquement si l'activity contient un service qui la déclare (`ActivityEngine.missingPermissions`). En cas de refus, l'écran propose d'ouvrir les paramètres de l'app.
-* L'engine revérifie la permission avant chaque appel (défense en profondeur) : échec propre `PermissionDeniedException`.
-* Android 11+ : le `<queries>` du manifeste est **indispensable** pour que `SpeechRecognizer` et `TextToSpeech` trouvent leurs moteurs.
+Next is service-oriented: the app knows **a contract**, not a list of features. Services plug into a registry; an engine runs them in order and threads variables between them; everything the UI shows comes from a small set of local stores.
 
-**Cycle de vie**
-* Le micro n'écoute que tant que le `Flow` est collecté : annuler (bouton *Arrêter*, retour arrière) détruit le `SpeechRecognizer` et arrête la voix.
-* Le TTS est créé paresseusement et libéré par `ServiceRegistry.releaseAll()` à la fermeture de l'écran d'exécution (`RunViewModel.onCleared`).
-* L'exécution est volontairement **au premier plan** (écran maintenu allumé) : depuis Android 14, l'accès micro en arrière-plan impose un *foreground service* de type `microphone` (évolution possible, hors périmètre ici).
+```mermaid
+flowchart TB
+    subgraph UI["UI · Jetpack Compose"]
+        ED["Activity editor"]
+        RUN["Run screen"]
+        DASH["Dashboards"]
+    end
 
-**Gestion d'erreurs** — toutes les erreurs deviennent un `StepFailed` lisible, sans plantage : service introuvable, variable non résolue, paramètre invalide/mal typé, permission refusée, TTS non initialisé / voix absente, reconnaissance indisponible, timeout, exception inattendue (encapsulée). Validation statique avant sauvegarde (`ActivityValidator`) : nom, variables (syntaxe, doublons), services connus, paramètres obligatoires, variables référencées mais jamais définies.
+    subgraph RT["Runtime"]
+        CTRL["Run controller<br/>+ foreground service"]
+        ENG["Activity engine<br/>variables · permissions · errors"]
+        REG["Service registry"]
+    end
 
-**Testabilité** — `core` sans dépendance Android ; `PermissionChecker` et `ActivityRepository` sont des interfaces ; tests fournis : substitution de variables (ex. `$WORD` dans deux appels `speaker`), sortie → variable, service inconnu, permission manquante, valeurs par défaut, types, exception encapsulée, persistance (aller-retour, fichier corrompu, version future).
+    subgraph SVC["Services · one contract, any number of plug-ins"]
+        L["Listener"]
+        SP["Speaker"]
+        CK["Clock"]
+        BIS["BI"]
+        DBS["DashBoard"]
+        YOU["Your service"]
+    end
 
-**Limites connues**
-* `SpeechRecognizer` n'est pas un vrai *wake-word engine* : il est relancé en boucle (résultats partiels pour réagir vite). Certains appareils émettent un **bip** à chaque relance, et la reconnaissance peut nécessiter le réseau. Alternative gratuite pour un vrai mot-clé hors-ligne : **Vosk** (Apache 2.0) à brancher derrière `ListenerService` sans changer le contrat.
-* Réordonner les étapes se fait avec ▲▼ (le drag & drop est une amélioration possible).
-* Les libellés de l'UI sont en français dans le code ; les extraire dans `strings.xml` pour l'internationalisation.
+    subgraph DATA["Local data"]
+        JSON[("JSON files<br/>activities · dashboards")]
+        SQL[("SQLite<br/>runs")]
+    end
+
+    ED --> JSON
+    DASH --> JSON
+    RUN --> CTRL --> ENG --> REG --> SVC
+    BIS -->|persists variables| SQL
+    DASH -->|statistics via the BI API| BIS
+    
+    DI(["Hilt multibinding<br/>1 class + 1 line"]) -.->|registers| REG
+```
+
+- **Contract + registry** - every service implements `NextService`; Hilt multibinding feeds them all to the registry, so adding one never touches the core.
+- **A pure-Kotlin engine** - variable substitution, parameter validation, permission checks and error handling live in a framework-free core, tested on the JVM.
+- **A run controller that outlives the screen** - it owns the execution and starts the foreground service when a step needs it (e.g. the Listener), which is what lets an activity run with the screen locked.
+- **All numbers computed in one place** - the BI layer stores runs and produces every statistic; dashboards only render what it returns.
+
+How a run flows:
+
+```mermaid
+sequenceDiagram
+    actor U as You
+    participant UI as Run screen
+    participant RC as Run controller
+    participant FS as Foreground service
+    participant EN as Engine
+    participant SV as Services
+    participant DB as SQLite · BI API
+
+    U->>UI: Tap Start
+    UI->>UI: Request microphone / notification permissions
+    UI->>RC: start(activity)
+    opt a step needs background execution (e.g. Listener)
+        RC->>FS: start (notification + wake lock)
+    end
+    RC->>EN: run(activity)
+    loop each step, in order
+        EN->>EN: substitute variables, apply defaults, validate types
+        EN->>SV: execute(context, params)
+        SV-->>EN: output, or an error that stops the run
+        EN->>EN: store the output in the step's variable
+        EN-->>UI: live step status
+    end
+    Note over SV,DB: a BI step persists the chosen variables as one run
+    EN-->>RC: finished
+    RC->>FS: stop
+    U->>UI: Open a dashboard (Previous tab)
+    UI->>DB: ask for statistics
+    DB-->>UI: ready-to-render results
+```
 
 ---
 
-## 7. CI/CD — `.github/workflows/build.yml`
+## CI/CD and fork notes
 
-| Événement | Actions |
+Everything lives in [`.github/workflows/build.yml`](.github/workflows/build.yml).
+
+| Trigger | What happens |
 |---|---|
-| `push` sur `main`, `pull_request`, `workflow_dispatch` | tests unitaires → APK **debug** → *artifact* `next-debug-apk` (onglet **Actions**) |
-| tag `vX.Y.Z` (ou dispatch avec « build_release ») | + APK **release** (artifact `next-release-apk`) |
-| tag `vX.Y.Z` | + **GitHub Release** avec l'APK (`Next-X.Y.Z.apk`) et notes générées |
+| Push to `main`, pull request, manual run | Guard rails → unit tests → **debug APK** uploaded as artifact `next-debug-apk` (kept 30 days) |
+| Tag `vX.Y.Z` | Also builds the **release APK** (`next-release-apk`) and publishes a **GitHub Release** with `Next-X.Y.Z.apk` and generated notes |
+| Manual run with `build_release` ticked | Builds the release artifact only (no GitHub Release) |
 
-Le `versionName` vient du tag, le `versionCode` du numéro d'exécution.
+`versionName` comes from the tag (`v1.2.0` → `1.2.0`); `versionCode` is the workflow run number, so it always increases.
 
-**Signer l'APK release** (sans ces secrets, l'APK est signé avec la clé *debug* : installable, non publiable) :
+### Fork checklist
 
-```bash
-keytool -genkeypair -v -keystore release.keystore -alias next -keyalg RSA -keysize 2048 -validity 10000
-base64 -w0 release.keystore      # macOS : base64 -i release.keystore
-```
+1. **Fork, then enable Actions.** GitHub disables workflows on forks until you click *Enable* in the **Actions** tab.
+2. **Replace the placeholders** in this README (`sed` one-liner above).
+3. **Allow the release step to write.** The workflow requests `contents: write`; if your organisation restricts workflow permissions, grant *Read and write* under *Settings → Actions → General*.
+4. **Create a release key** and store it as secrets (*Settings → Secrets and variables → Actions*):
+   ```bash
+   keytool -genkeypair -v -keystore release.keystore -alias next -keyalg RSA -keysize 2048 -validity 10000
+   base64 -w0 release.keystore        # macOS: base64 -i release.keystore
+   ```
+   Secrets: `KEYSTORE_BASE64` (the output above), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Never commit the keystore (it is git-ignored).
+5. **Publish a version:** `git tag v1.0.0 && git push origin v1.0.0`.
+6. **Shipping under your own name?** Change `applicationId` in `app/build.gradle.kts` so your build can't collide with other installs of Next.
 
-*Settings → Secrets and variables → Actions* : `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
-Ne commitez jamais le keystore (déjà exclu par `.gitignore`).
+### Subtleties worth knowing
 
-Publier une version : `git tag v1.0.0 && git push origin v1.0.0`.
-
-> Le workflow installe Gradle 8.9 lui-même (`gradle/actions/setup-gradle`) ; il utilise `./gradlew` si vous le versionnez.
-> Pensez à activer Dependabot pour les actions et les dépendances.
+- **Signing decides whether users keep their data.**
+  - Debug builds are signed with the committed `app/debug.keystore` (public by design), so every debug APK - from CI or your laptop - shares one signature and installs *over* the previous one, data intact.
+  - Release builds use *your* secrets key: a **different signature**. Android refuses to install one over the other, and the only way out is an uninstall, which wipes local data. Stick to one channel per device, or export a backup first (menu ⋮ → *Export backup*).
+  - Without the secrets, the release APK silently falls back to the debug key (installable, not Play-Store-ready). The public debug key means anyone could sign an APK that updates yours: **use your own key for real distribution.**
+- **Updates keep data; uninstalling doesn't.** Data lives in the app's external files directory and survives in-place updates, but not an uninstall. Backup export/import is the safety net.
+- **Artifacts vs releases.** Actions artifacts need a GitHub login and expire; Release assets are public and permanent. For a login-free link to the latest debug build, use the third-party [nightly.link](https://github.com/oprypin/nightly.link) service, or publish debug builds to a rolling `nightly` pre-release, which gives a stable `…/releases/download/nightly/<file>.apk` URL (not configured in this workflow).
+- **Pull requests from forks can't read secrets.** They build and test the debug APK but never the signed release - by design.
+- **Your services ride the existing pipeline.** Tests under `app/src/test` run on every push, no workflow change needed. DAO tests use Robolectric, which downloads Android jars on its first run: expected on a GitHub runner.
+- **Database guard rails - keep them.**
+  - The build **fails** if `.fallbackToDestructiveMigration` appears in `app/src/main`.
+  - `MigrationsTest` fails if you bump the Room schema version without adding a migration.
+  - Room exports schemas to `app/schemas/`: **commit them** (the workflow uploads them as `room-schemas` and warns if they're missing).
+- **Foreground-service type.** Your service needing a type other than `microphone` is a manifest + service change, not a CI one - but it's the first thing to check if a background run is refused on Android 14+.
+- **Gradle wrapper.** The wrapper isn't committed; the workflow installs Gradle 8.9 itself. Commit `gradlew` and `gradle/wrapper/` to pin your own version: the workflow uses `./gradlew` automatically when it exists.
