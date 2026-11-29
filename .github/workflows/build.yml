@@ -31,6 +31,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Garde-fou persistance : une migration Room destructive effacerait les runs des utilisateurs.
+      - name: Interdire fallbackToDestructiveMigration
+        run: |
+          if grep -rnE "\.fallbackToDestructiveMigration" app/src/main; then
+            echo "::error::fallbackToDestructiveMigration est interdit : écrivez une Migration explicite (voir storage/NextDatabase.kt)."
+            exit 1
+          fi
+
       - name: Définir la version
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
@@ -58,11 +66,26 @@ jobs:
             echo "GRADLE_CMD=gradle" >> "$GITHUB_ENV"
           fi
 
-      - name: Tests unitaires
+      # Les tests du DAO utilisent Robolectric (SQLite sur la JVM) : il télécharge ses jars Android au premier run.
+      - name: Tests unitaires (core, BI, stockage, DAO Room)
         run: $GRADLE_CMD testDebugUnitTest --stacktrace
 
       - name: Build APK debug
         run: $GRADLE_CMD assembleDebug --stacktrace
+
+      # Room génère app/schemas/**/<version>.json à chaque build : ils doivent être COMMITÉS (référence des migrations).
+      - name: Vérifier que les schémas Room sont versionnés
+        run: |
+          if [ -n "$(git status --porcelain app/schemas)" ]; then
+            echo "::warning::Schémas Room non commités (app/schemas). Téléchargez l'artifact 'room-schemas' et committez-les."
+          fi
+
+      - name: Publier les schémas Room générés
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-schemas
+          path: app/schemas/
+          if-no-files-found: ignore
 
       - name: Publier l'APK debug (artifact téléchargeable)
         uses: actions/upload-artifact@v4
@@ -80,7 +103,9 @@ jobs:
           path: app/build/reports/tests/
           if-no-files-found: ignore
 
-      # ---------- Release (tag vX.Y.Z ou déclenchement manuel) ----------
+      # Release (tag vX.Y.Z ou déclenchement manuel)
+      # Les APK debug sont signés par app/debug.keystore (commité) : signature STABLE d'un build à l'autre, donc
+      # installables « par-dessus » (adb install -r) sans perdre les données. Pour la release, utilisez vos secrets.
       - name: Préparer la signature release
         if: env.BUILD_RELEASE == 'true'
         env:
