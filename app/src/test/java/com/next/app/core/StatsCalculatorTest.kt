@@ -38,7 +38,7 @@ class StatsCalculatorTest {
         assertEquals(runs.last().timestamp, stats.lastRunAt)
     }
 
-    @Test fun `delta entre variables : min max moyenne mediane ecart-type, run incomplet ignore`() {
+    @Test fun `delta entre variables min, max, moyenne, mediane, ecart-type et run incomplet ignore`() {
         val delta = StatsCalculator.compute("act", runs, listOf(DeltaSpec("T0", "T_DETECT"))).deltas.single()
         val s = delta.series.summary!!
         assertEquals(3, delta.series.points.size)
