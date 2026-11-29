@@ -23,6 +23,13 @@ interface NextService {
     val requiredPermissions: List<String> get() = emptyList()
 
     /**
+     * Vrai si le service doit continuer à fonctionner **écran éteint / app en arrière-plan** (ex. le
+     * micro du `listener`). Toute activity qui en contient un est exécutée sous un Foreground Service
+     * Android (notification persistante) : voir `run/RunController`.
+     */
+    val requiresForeground: Boolean get() = false
+
+    /**
      * Exécute le service. Fonction `suspend` : doit être **annulable** (respecter la coopération
      * des coroutines) afin que le bouton « Arrêter » libère immédiatement micro / haut-parleur.
      *

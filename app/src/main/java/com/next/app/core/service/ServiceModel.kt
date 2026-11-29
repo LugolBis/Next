@@ -23,6 +23,12 @@ data class ParamSpec(
     val required: Boolean = true,
     val defaultValue: String? = null,
     val description: String = "",
+    /**
+     * Vrai si le paramètre contient une liste de **noms** de variables (ex. `["$T0", "$T_DETECT"]`) et
+     * non des valeurs : l'engine ne substitue alors rien (le service lit lui-même les variables dans
+     * [ExecutionContext.variables]) et le validateur vérifie que chaque nom est défini.
+     */
+    val variableList: Boolean = false,
 )
 
 /**
@@ -30,11 +36,16 @@ data class ParamSpec(
  * les services Android reçoivent leur Context par injection (constructeur), ce qui garde le
  * cœur de l'app testable sans émulateur.
  *
- * @property variables copie *en lecture seule* des variables au moment de l'appel.
+ * @property activityId identifiant de l'activity en cours (clé de persistance pour le service BI).
+ * @property variables copie *en lecture seule* des variables au moment de l'appel (globales + sorties
+ *   des étapes précédentes).
+ * @property runStartedAtMillis instant de démarrage du run (epoch millis UTC) : identifie le run.
  */
 class ExecutionContext(
+    val activityId: String,
     val activityName: String,
     val variables: Map<String, String>,
+    val runStartedAtMillis: Long,
 )
 
 /**

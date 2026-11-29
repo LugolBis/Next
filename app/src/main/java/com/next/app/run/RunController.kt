@@ -1,0 +1,132 @@
+package com.next.app.run
+
+import android.content.Context
+import com.next.app.core.engine.ActivityEngine
+import com.next.app.core.engine.ExecutionEvent
+import com.next.app.core.model.Activity
+import com.next.app.core.registry.ServiceRegistry
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Propriétaire **unique** de l'exécution d'une activity (une à la fois). Contrairement à un
+ * ViewModel, il survit à l'écran : c'est ce qui permet de continuer écran éteint.
+ *
+ * Si l'activity contient un service `requiresForeground` (ex. `listener`), le contrôleur démarre
+ * [RunForegroundService] (notification persistante, type `microphone`, wake lock) pendant l'exécution
+ * et l'arrête à la fin. Sinon l'exécution reste liée à l'écran (voir `RunViewModel.onCleared`).
+ */
+@Singleton
+class RunController @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val engine: ActivityEngine,
+    private val registry: ServiceRegistry,
+) {
+    // Main.immediate : les services (SpeechRecognizer, TTS) sont conçus pour le thread principal.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val _state = MutableStateFlow(RunState())
+    val state: StateFlow<RunState> = _state.asStateFlow()
+
+    private var job: Job? = null
+
+    /** Numéro de l'exécution courante : empêche une exécution annulée de perturber la suivante. */
+    @Volatile
+    private var currentRun = 0
+
+    fun needsForeground(activity: Activity): Boolean =
+        activity.steps.any { registry.find(it.serviceId)?.requiresForeground == true }
+
+    /** Étapes « en attente » d'une activity (affichage avant/pendant l'exécution). */
+    fun stepsOf(activity: Activity): List<StepState> = activity.steps.map { step ->
+        StepState(
+            label = registry.find(step.serviceId)?.displayName ?: step.serviceId,
+            params = step.params.entries.joinToString { "${it.key}=${it.value}" },
+        )
+    }
+
+    /** Démarre [activity] ; renvoie faux si une exécution est déjà en cours. */
+    @Synchronized
+    fun start(activity: Activity): Boolean {
+        if (_state.value.running) return false
+        val background = needsForeground(activity)
+        val myRun = ++currentRun
+        _state.value = RunState(activity.id, activity.name, stepsOf(activity), running = true, inBackground = background)
+
+        if (background) {
+            try {
+                RunForegroundService.start(context, activity.id, activity.name)
+            } catch (e: Exception) { // SecurityException, ForegroundServiceStartNotAllowedException…
+                _state.update { it.copy(running = false, message = "Impossible de démarrer le service d'arrière-plan : ${e.message}") }
+                return true
+            }
+        }
+
+        val previous = job
+        job = scope.launch {
+            previous?.cancelAndJoin() // l'ancienne exécution libère micro/voix avant que la nouvelle démarre
+            try {
+                engine.run(activity).collect { reduce(it) }
+            } finally {
+                registry.releaseAll()
+                if (currentRun == myRun) {
+                    _state.update { it.copy(running = false) }
+                    if (background) RunForegroundService.stop(context)
+                }
+            }
+        }
+        return true
+    }
+
+    /** Interrompt l'exécution en cours (bouton « Arrêter », action de la notification). */
+    fun stop(reason: String = "Exécution interrompue.") {
+        job?.cancel()
+        _state.update { s ->
+            if (!s.running) s
+            else s.copy(
+                running = false,
+                message = reason,
+                steps = s.steps.map { if (it.status == StepStatus.RUNNING) it.copy(status = StepStatus.PENDING) else it },
+            )
+        }
+    }
+
+    /** Arrête l'exécution de [activityId] si elle est liée à l'écran (pas de Foreground Service). */
+    fun stopIfScreenBound(activityId: String) {
+        val s = _state.value
+        if (s.running && s.activityId == activityId && !s.inBackground) stop()
+    }
+
+    /** Signale une erreur fatale venue du Foreground Service (démarrage refusé par Android). */
+    fun fail(message: String) = stop(message)
+
+    private fun reduce(event: ExecutionEvent) = _state.update { s ->
+        when (event) {
+            is ExecutionEvent.Started -> s
+            is ExecutionEvent.StepStarted -> s.withStep(event.index) { it.copy(status = StepStatus.RUNNING) }
+            is ExecutionEvent.StepSucceeded -> s.withStep(event.index) {
+                it.copy(status = StepStatus.DONE, detail = event.output?.let { out -> "Sortie : $out" })
+            }
+            is ExecutionEvent.StepFailed -> s.withStep(event.index) {
+                it.copy(status = StepStatus.FAILED, detail = event.error.message)
+            }
+            is ExecutionEvent.Finished -> s.copy(
+                running = false,
+                message = if (event.success) "Activity terminée." else "Activity arrêtée sur une erreur.",
+            )
+        }
+    }
+
+    private fun RunState.withStep(index: Int, transform: (StepState) -> StepState) =
+        copy(steps = steps.mapIndexed { i, step -> if (i == index) transform(step) else step })
+}

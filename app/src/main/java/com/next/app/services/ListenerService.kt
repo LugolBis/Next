@@ -19,6 +19,7 @@ import com.next.app.core.service.ServiceParams
 import com.next.app.core.service.ServiceResult
 import com.next.app.core.service.ServiceTimeoutException
 import com.next.app.core.service.ServiceUnavailableException
+import com.next.app.core.time.Timestamps
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -28,62 +29,74 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Clock
+import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.seconds
 
+/** Mot-clé détecté : [phrase] reconnue et [at], l'instant exact de la détection. */
+data class Detection(val phrase: String, val at: Instant)
+
 /**
- * Service `listener` : écoute le micro jusqu'à entendre un mot-clé (par défaut « next »).
+ * Service `listener` : écoute le micro jusqu'à entendre un mot-clé (par défaut « next ») et renvoie en
+ * **output** le timestamp de la détection (heure Europe/Paris par défaut) : nommez la variable de sortie
+ * (ex. `T_DETECT`) pour l'exploiter ensuite.
  *
- * Deux façons de l'utiliser :
- *  - dans une activity : [execute] suspend jusqu'à la détection (ou le timeout) ;
- *  - en code Kotlin : [detections] expose un `Flow` qui émet à **chaque** détection.
+ * **Arrière-plan** : ce service déclare `requiresForeground = true` ; toute activity qui le contient est
+ * exécutée sous le Foreground Service `run/RunForegroundService` (type `microphone`, notification
+ * persistante, wake lock partiel) et continue donc écran éteint/verrouillé.
  *
- * Implémentation : `SpeechRecognizer` relancé en boucle (reconnaissance « continue » simulée),
- * avec résultats partiels pour réagir dès que le mot est prononcé.
+ * Précision : le timestamp est pris dans le callback de `SpeechRecognizer` au moment où le mot apparaît
+ * dans les résultats (partiels ou finaux). Il suit la prononciation avec la latence du moteur de
+ * reconnaissance (quelques centaines de ms), il ne marque pas le début acoustique du mot.
+ *
+ * Utilisable aussi en code Kotlin : [detections] émet à **chaque** détection.
  * Limite connue : certains appareils jouent un bip à chaque redémarrage du recognizer.
  */
 @Singleton
 class ListenerService @Inject constructor(
     @ApplicationContext private val appContext: Context,
+    private val clock: Clock,
 ) : NextService {
 
     override val id = "listener"
     override val displayName = "Listener"
-    override val description = "Écoute le micro jusqu'à entendre un mot-clé (par défaut « next »)."
+    override val description = "Écoute le micro jusqu'à entendre un mot-clé (« next ») et renvoie l'heure de détection (ex. T_DETECT)."
     override val requiredPermissions = listOf(Manifest.permission.RECORD_AUDIO)
+    override val requiresForeground = true
     override val parameters = listOf(
         ParamSpec("keyword", ParamType.STRING, required = false, defaultValue = "next", description = "Mot à détecter"),
         ParamSpec("language", ParamType.STRING, required = false, defaultValue = "en-US", description = "Langue de reconnaissance (ex. en-US, fr-FR)"),
         ParamSpec("timeoutSeconds", ParamType.INT, required = false, defaultValue = "0", description = "Abandon après N secondes (0 = attendre indéfiniment)"),
         ParamSpec("preferOffline", ParamType.BOOLEAN, required = false, defaultValue = "false", description = "Préférer la reconnaissance hors-ligne si disponible"),
-    )
+    ) + Timestamps.OUTPUT_PARAMS
 
     override suspend fun execute(context: ExecutionContext, params: ServiceParams): ServiceResult {
         val keyword = params.string("keyword").trim()
         if (keyword.isEmpty()) throw InvalidParameterException("keyword", "ne peut pas être vide")
         val timeout = params.int("timeoutSeconds")
+        // Validés avant d'écouter : une erreur de format ne doit pas se découvrir après l'attente.
+        val format = Timestamps.parseFormat(params.string("format"))
+        val zone = Timestamps.parseZone(params.string("zone"))
 
         val detection = detections(keyword, params.string("language"), params.boolean("preferOffline"))
-        val heard = if (timeout > 0) {
-            withTimeoutOrNull(timeout.seconds) { detection.first() }
-        } else {
-            detection.first()
-        }
-        return ServiceResult.Success(
-            output = heard ?: throw ServiceTimeoutException("Mot « $keyword » non détecté en $timeout s"),
-        )
+        val heard: Detection? =
+            if (timeout > 0) withTimeoutOrNull(timeout.seconds) { detection.first() } else detection.first()
+        if (heard == null) throw ServiceTimeoutException("Mot « $keyword » non détecté en $timeout s")
+
+        return ServiceResult.Success(output = Timestamps.format(heard.at, format, zone))
     }
 
     /**
-     * Flux de détections : émet la phrase reconnue qui contient [keyword]. Le micro n'est actif que
-     * tant que le flux est collecté ; l'annulation du collecteur détruit le `SpeechRecognizer`.
+     * Flux de détections. Le micro n'est actif que tant que le flux est collecté ; l'annulation du
+     * collecteur détruit le `SpeechRecognizer`.
      */
     fun detections(
         keyword: String,
         language: String = "en-US",
         preferOffline: Boolean = false,
-    ): Flow<String> = callbackFlow {
+    ): Flow<Detection> = callbackFlow {
         if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
             throw ServiceUnavailableException("Reconnaissance vocale indisponible sur cet appareil (services Google manquants ?).")
         }
@@ -112,11 +125,12 @@ class ListenerService @Inject constructor(
         /** Émet si [bundle] contient le mot-clé ; renvoie vrai si une détection vient d'être émise. */
         fun inspect(bundle: Bundle?): Boolean {
             if (hitInSession) return false
-            val hit = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            val phrase = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull { matcher.containsMatchIn(it) }
                 ?: return false
+            val at = clock.instant() // instant exact de la détection (pris avant toute autre opération)
             hitInSession = true
-            trySend(hit)
+            trySend(Detection(phrase, at))
             return true
         }
 

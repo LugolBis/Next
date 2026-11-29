@@ -36,7 +36,10 @@ object ActivityValidator {
                 if (raw == null) {
                     if (spec.required) issues += ValidationIssue(index, "Paramètre obligatoire manquant : ${spec.name}.")
                 } else {
-                    VariableResolver.referencedVariables(raw)
+                    val referenced =
+                        if (spec.variableList) VariableNameList.parse(raw).toSet()
+                        else VariableResolver.referencedVariables(raw)
+                    referenced
                         .filterNot { it in defined }
                         .forEach { issues += ValidationIssue(index, "Variable non définie : \$$it (paramètre ${spec.name}).") }
                 }

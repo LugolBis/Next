@@ -33,13 +33,22 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.next.app.platform.BatteryOptimizations
+import com.next.app.run.StepState
+import com.next.app.run.StepStatus
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,17 +56,29 @@ fun RunScreen(onBack: () -> Unit, viewModel: RunViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    // Garde l'écran allumé pendant l'exécution (le micro n'écoute qu'au premier plan).
+    // Écran maintenu allumé pendant une exécution LIÉE À L'ÉCRAN. Pour une exécution en arrière-plan
+    // (Foreground Service), on laisse volontairement l'écran se verrouiller : c'est tout l'intérêt.
     val view = LocalView.current
-    DisposableEffect(state.running) {
-        view.keepScreenOn = state.running
+    val keepAwake = state.running && !state.usesForeground
+    DisposableEffect(keepAwake) {
+        view.keepScreenOn = keepAwake
         onDispose { view.keepScreenOn = false }
     }
 
-    // Demande des permissions runtime (RECORD_AUDIO…) ; démarre si tout est accordé.
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        viewModel.refreshPermissions()
-        if (result.values.all { it }) viewModel.start() else viewModel.onPermissionDenied()
+    // Optimisation de batterie : relue à chaque retour au premier plan (l'utilisateur vient des Paramètres).
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var batteryOptimized by remember { mutableStateOf(!BatteryOptimizations.isIgnoring(context)) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) batteryOptimized = !BatteryOptimizations.isIgnoring(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Permissions runtime : RECORD_AUDIO (bloquante) + POST_NOTIFICATIONS (Android 13+, non bloquante).
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        viewModel.onPermissionsResult()
     }
 
     Scaffold(
@@ -76,17 +97,18 @@ fun RunScreen(onBack: () -> Unit, viewModel: RunViewModel = hiltViewModel()) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Button(
-                    enabled = state.steps.isNotEmpty(),
+                    enabled = state.steps.isNotEmpty() && !state.busyElsewhere,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         when {
                             state.running -> viewModel.stop()
-                            state.missingPermissions.isEmpty() -> viewModel.start()
-                            else -> permissionLauncher.launch(state.missingPermissions.toTypedArray())
+                            state.permissionsToRequest.isNotEmpty() -> permissionLauncher.launch(state.permissionsToRequest.toTypedArray())
+                            else -> viewModel.start()
                         }
                     },
                 ) { Text(if (state.running) "Arrêter" else "Démarrer") }
 
+                if (state.busyElsewhere) Hint("Une autre activity est en cours d'exécution : arrêtez-la (notification ou écran de cette activity) avant de lancer celle-ci.")
                 state.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
 
                 if (state.permissionDenied) {
@@ -96,10 +118,20 @@ fun RunScreen(onBack: () -> Unit, viewModel: RunViewModel = hiltViewModel()) {
                         )
                     }) { Text("Ouvrir les paramètres de l'application") }
                 } else if (state.missingPermissions.isNotEmpty() && !state.running) {
-                    Text(
-                        "Cette activity a besoin d'accéder au micro. L'autorisation sera demandée au démarrage.",
-                        style = MaterialTheme.typography.bodySmall,
+                    Hint("Cette activity a besoin d'accéder au micro. L'autorisation sera demandée au démarrage.")
+                }
+
+                if (state.usesForeground) {
+                    Hint(
+                        if (state.inBackground) "L'activity continue en arrière-plan, écran verrouillé compris. Arrêtez-la avec le bouton ci-dessus ou depuis la notification."
+                        else "Cette activity écoute le micro en arrière-plan : une notification persistante s'affichera et l'écoute continuera écran éteint.",
                     )
+                    if (batteryOptimized) {
+                        OutlinedButton(onClick = { context.startActivity(BatteryOptimizations.settingsIntent()) }) {
+                            Text("Désactiver l'optimisation de batterie")
+                        }
+                        Hint("Si votre téléphone suspend l'écoute écran éteint, excluez Next des optimisations de batterie (Doze).")
+                    }
                 }
 
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -111,7 +143,12 @@ fun RunScreen(onBack: () -> Unit, viewModel: RunViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun StepRow(index: Int, step: StepUi) {
+private fun Hint(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun StepRow(index: Int, step: StepState) {
     ElevatedCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatusIcon(step.status)

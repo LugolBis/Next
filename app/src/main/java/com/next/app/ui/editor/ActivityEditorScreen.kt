@@ -1,5 +1,7 @@
 package com.next.app.ui.editor
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -122,6 +125,8 @@ fun ActivityEditorScreen(
                 item { SectionTitle("Séquence de services") }
                 itemsIndexed(draft.steps, key = { _, step -> step.id }) { index, step ->
                     StepCard(
+                        modifier = Modifier.animateItem(), // glisse en douceur vers sa nouvelle position
+                        highlighted = step.id == state.movedStepId,
                         index = index,
                         count = draft.steps.size,
                         step = step,
@@ -194,6 +199,8 @@ private fun VariableRow(variable: Variable, onChange: (String, String) -> Unit, 
 
 @Composable
 private fun StepCard(
+    modifier: Modifier,
+    highlighted: Boolean,
     index: Int,
     count: Int,
     step: ServiceCall,
@@ -207,7 +214,13 @@ private fun StepCard(
     onRemove: () -> Unit,
 ) {
     val service = services.firstOrNull { it.id == step.serviceId }
-    ElevatedCard(Modifier.fillMaxWidth()) {
+    // Fondu vers la couleur d'accent puis retour : signale clairement « cette étape vient de bouger ».
+    val container by animateColorAsState(
+        targetValue = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        animationSpec = tween(durationMillis = 500),
+        label = "stepHighlight",
+    )
+    ElevatedCard(modifier.fillMaxWidth(), colors = CardDefaults.elevatedCardColors(containerColor = container)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Étape ${index + 1}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -236,7 +249,13 @@ private fun StepCard(
                     // Raccourcis : touche une variable pour l'insérer à la fin du champ.
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         variableNames.forEach { name ->
-                            AssistChip(onClick = { onParam(spec.name, "$value\$$name") }, label = { Text("\$$name") })
+                            AssistChip(
+                                onClick = {
+                                    val separator = if (spec.variableList && value.isNotBlank()) ", " else ""
+                                    onParam(spec.name, value + separator + "\$" + name)
+                                },
+                                label = { Text("\$$name") },
+                            )
                         }
                     }
                 }

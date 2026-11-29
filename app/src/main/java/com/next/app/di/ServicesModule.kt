@@ -1,6 +1,9 @@
 package com.next.app.di
 
 import com.next.app.core.service.NextService
+import com.next.app.services.BiService
+import com.next.app.services.ClockService
+import com.next.app.services.DashBoardService
 import com.next.app.services.ListenerService
 import com.next.app.services.SpeakerService
 import com.next.app.services.WaitService
@@ -20,4 +23,7 @@ abstract class ServicesModule {
     @Binds @IntoSet abstract fun listener(impl: ListenerService): NextService
     @Binds @IntoSet abstract fun speaker(impl: SpeakerService): NextService
     @Binds @IntoSet abstract fun wait(impl: WaitService): NextService
+    @Binds @IntoSet abstract fun clock(impl: ClockService): NextService
+    @Binds @IntoSet abstract fun bi(impl: BiService): NextService
+    @Binds @IntoSet abstract fun dashboard(impl: DashBoardService): NextService
 }

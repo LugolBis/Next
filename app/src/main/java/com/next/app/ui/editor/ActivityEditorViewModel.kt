@@ -13,6 +13,8 @@ import com.next.app.core.service.NextService
 import com.next.app.storage.ActivityRepository
 import com.next.app.ui.navigation.NEW_ACTIVITY_ID
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +30,8 @@ data class EditorState(
     /** Les erreurs ne s'affichent qu'après une première tentative d'enregistrement. */
     val showIssues: Boolean = false,
     val saved: Boolean = false,
+    /** Étape qui vient d'être déplacée (monter/descendre) : l'UI la met brièvement en évidence. */
+    val movedStepId: String? = null,
 )
 
 @HiltViewModel
@@ -76,10 +80,24 @@ class ActivityEditorViewModel @Inject constructor(
     fun setOutputVariable(index: Int, value: String) =
         updateStep(index) { it.copy(outputVariable = value.ifBlank { null }) }
 
-    fun moveStep(index: Int, delta: Int) = edit { activity ->
+    private var highlightJob: Job? = null
+
+    /**
+     * Déplace une étape de [delta] rang (−1 = monter, +1 = descendre). L'UI anime le changement de
+     * position (`animateItem`) et surligne l'étape déplacée pendant [HIGHLIGHT_MS].
+     */
+    fun moveStep(index: Int, delta: Int) {
+        val steps = _state.value.draft.steps
         val target = index + delta
-        if (target !in activity.steps.indices) activity
-        else activity.copy(steps = activity.steps.toMutableList().apply { add(target, removeAt(index)) })
+        if (index !in steps.indices || target !in steps.indices) return
+        val movedId = steps[index].id
+        edit { activity -> activity.copy(steps = activity.steps.toMutableList().apply { add(target, removeAt(index)) }) }
+        _state.update { it.copy(movedStepId = movedId) }
+        highlightJob?.cancel()
+        highlightJob = viewModelScope.launch {
+            delay(HIGHLIGHT_MS)
+            _state.update { it.copy(movedStepId = null) }
+        }
     }
 
     fun removeStep(index: Int) = edit { it.copy(steps = it.steps.filterIndexed { i, _ -> i != index }) }
@@ -109,4 +127,8 @@ class ActivityEditorViewModel @Inject constructor(
 
     private fun <T> List<T>.replaceAt(index: Int, transform: (T) -> T): List<T> =
         mapIndexed { i, element -> if (i == index) transform(element) else element }
+
+    private companion object {
+        const val HIGHLIGHT_MS = 900L
+    }
 }

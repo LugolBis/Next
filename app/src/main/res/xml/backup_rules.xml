@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup, Android 11 et moins : sauvegarde les JSON et la base SQLite (stockage externe app-spécifique
+     ET interne, selon l'emplacement résolu par AppStorage). Dès qu'un <include> existe, SEUL ce qui est inclus est sauvegardé. -->
+<full-backup-content>
+    <include domain="external" path="." />
+    <include domain="file" path="." />
+    <include domain="database" path="." />
+</full-backup-content>

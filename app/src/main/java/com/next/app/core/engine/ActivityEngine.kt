@@ -15,13 +15,15 @@ import com.next.app.core.service.ServiceResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import java.time.Clock
 import javax.inject.Inject
 
 /**
  * Exécute une activity : pour chaque étape, dans l'ordre :
  *  1. retrouve le service dans le [ServiceRegistry] ;
  *  2. vérifie les permissions ;
- *  3. résout les paramètres (valeurs par défaut → substitution des variables → validation du type) ;
+ *  3. résout les paramètres (valeurs par défaut → substitution des variables → validation du type ;
+ *     les paramètres `variableList` sont transmis sans substitution) ;
  *  4. appelle `execute` puis, si demandé, stocke la sortie dans `outputVariable`.
  *
  * Arrêt à la première erreur. L'annulation de la coroutine collectrice (bouton « Arrêter »,
@@ -30,6 +32,7 @@ import javax.inject.Inject
 class ActivityEngine @Inject constructor(
     private val registry: ServiceRegistry,
     private val permissions: PermissionChecker,
+    private val clock: Clock = Clock.systemUTC(),
 ) {
 
     /** Permissions manquantes pour lancer [activity] (à demander à l'utilisateur avant `run`). */
@@ -43,11 +46,12 @@ class ActivityEngine @Inject constructor(
     fun run(activity: Activity): Flow<ExecutionEvent> = flow {
         // Variables d'exécution : initialisées avec les globales, enrichies par les sorties de services.
         val variables = activity.variables.associate { it.name to it.value }.toMutableMap()
+        val startedAt = clock.millis() // identifie le run (clé de persistance du service BI)
         emit(ExecutionEvent.Started(activity.steps.size))
 
         for ((index, step) in activity.steps.withIndex()) {
             emit(ExecutionEvent.StepStarted(index, step.serviceId))
-            when (val result = executeStep(activity, step, variables)) {
+            when (val result = executeStep(activity, step, variables, startedAt)) {
                 is ServiceResult.Success -> {
                     val target = step.outputVariable?.takeIf { it.isNotBlank() }
                     if (target != null && result.output != null) variables[target] = result.output
@@ -68,11 +72,12 @@ class ActivityEngine @Inject constructor(
         activity: Activity,
         step: ServiceCall,
         variables: Map<String, String>,
+        startedAt: Long,
     ): ServiceResult = try {
         val service = registry.require(step.serviceId)
         checkPermissions(service)
         val params = ServiceParams(resolveParams(service, step, variables))
-        service.execute(ExecutionContext(activity.name, variables.toMap()), params)
+        service.execute(ExecutionContext(activity.id, activity.name, variables.toMap(), startedAt), params)
     } catch (e: CancellationException) {
         throw e // l'annulation doit toujours se propager
     } catch (e: NextException) {
@@ -99,7 +104,8 @@ class ActivityEngine @Inject constructor(
                 if (spec.required) throw InvalidParameterException(spec.name, "valeur obligatoire manquante")
                 continue
             }
-            val value = VariableResolver.resolve(raw, variables)
+            // Liste de noms de variables : transmise telle quelle (le service lit le contexte).
+            val value = if (spec.variableList) raw else VariableResolver.resolve(raw, variables)
             if (!spec.type.accepts(value)) {
                 throw InvalidParameterException(spec.name, "« $value » n'est pas de type ${spec.type.label}")
             }

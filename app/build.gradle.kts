@@ -23,6 +23,15 @@ android {
     // Signature release : activée uniquement si la CI (ou votre machine) fournit un keystore.
     val keystorePath: String? = System.getenv("KEYSTORE_FILE")
     signingConfigs {
+        // Clé DEBUG STABLE (commitée, non secrète) : tous les APK debug — CI ou poste local — ont la même
+        // signature et se mettent donc à jour « par-dessus » les précédents sans désinstallation (= sans perte
+        // de données). Avec la clé auto-générée par machine/runner, chaque APK serait « incompatible ».
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (keystorePath != null) {
             create("release") {
                 storeFile = file(keystorePath)
@@ -51,7 +60,15 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
 
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true // requis par Robolectric (tests du DAO Room)
+    }
+}
+
+// Room exporte le schéma de chaque version dans app/schemas/ : À COMMITER (référence des migrations).
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
@@ -71,6 +88,11 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.androidx.hilt.navigation.compose)
 
+    // Base SQLite locale (runs du service BI)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+
     // Asynchrone + JSON
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
@@ -78,4 +100,6 @@ dependencies {
     // Tests unitaires (JVM)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)      // SQLite + Room sur la JVM, sans émulateur
+    testImplementation(libs.androidx.test.core)
 }

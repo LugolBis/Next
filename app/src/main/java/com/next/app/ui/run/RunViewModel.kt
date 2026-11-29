@@ -1,134 +1,144 @@
 package com.next.app.ui.run
 
+import android.Manifest
+import android.os.Build
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.next.app.core.engine.ActivityEngine
-import com.next.app.core.engine.ExecutionEvent
 import com.next.app.core.model.Activity
-import com.next.app.core.registry.ServiceRegistry
+import com.next.app.core.permission.PermissionChecker
+import com.next.app.run.RunController
+import com.next.app.run.StepState
 import com.next.app.storage.ActivityRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-enum class StepStatus { PENDING, RUNNING, DONE, FAILED }
-
-data class StepUi(
-    val label: String,
-    val params: String,
-    val status: StepStatus = StepStatus.PENDING,
-    val detail: String? = null,
-)
-
 data class RunUiState(
     val loading: Boolean = true,
     val title: String = "",
-    val steps: List<StepUi> = emptyList(),
+    val steps: List<StepState> = emptyList(),
     val running: Boolean = false,
+    /** Une AUTRE activity tourne déjà (une seule exécution à la fois). */
+    val busyElsewhere: Boolean = false,
+    /** L'exécution en cours est sous Foreground Service (continue écran éteint). */
+    val inBackground: Boolean = false,
+    /** L'activity contient un service qui exige l'arrière-plan (affiche les conseils notification/batterie). */
+    val usesForeground: Boolean = false,
     val message: String? = null,
+    /** Permissions bloquantes manquantes (ex. micro). */
     val missingPermissions: List<String> = emptyList(),
+    /** Permissions à demander au prochain clic : bloquantes + notification (une seule fois). */
+    val permissionsToRequest: List<String> = emptyList(),
     val permissionDenied: Boolean = false,
 )
 
+/**
+ * Couche mince entre l'écran et [RunController] : l'exécution elle-même ne vit PAS dans le ViewModel
+ * (sinon elle s'arrêterait avec l'écran).
+ */
 @HiltViewModel
 class RunViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: ActivityRepository,
     private val engine: ActivityEngine,
-    private val registry: ServiceRegistry,
+    private val controller: RunController,
+    private val permissions: PermissionChecker,
 ) : ViewModel() {
+
+    private data class Local(
+        val loading: Boolean = true,
+        val title: String = "",
+        val template: List<StepState> = emptyList(),
+        val usesForeground: Boolean = false,
+        val message: String? = null,
+        val missing: List<String> = emptyList(),
+        val notificationMissing: Boolean = false,
+        val notificationAsked: Boolean = false,
+        val denied: Boolean = false,
+    )
 
     private val activityId: String = checkNotNull(savedStateHandle.get<String>("id"))
     private var activity: Activity? = null
-    private var job: Job? = null
+    private val local = MutableStateFlow(Local())
 
-    private val _state = MutableStateFlow(RunUiState())
-    val state: StateFlow<RunUiState> = _state.asStateFlow()
+    val state: StateFlow<RunUiState> = combine(local, controller.state) { l, run ->
+        val mine = run.activityId == activityId
+        RunUiState(
+            loading = l.loading,
+            title = l.title,
+            steps = if (mine) run.steps else l.template,
+            running = mine && run.running,
+            busyElsewhere = !mine && run.running,
+            inBackground = mine && run.running && run.inBackground,
+            usesForeground = l.usesForeground,
+            message = l.message ?: if (mine) run.message else null,
+            missingPermissions = l.missing,
+            permissionsToRequest = l.missing + if (l.notificationMissing && !l.notificationAsked) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList(),
+            permissionDenied = l.denied,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RunUiState())
 
     init {
         viewModelScope.launch {
             val loaded = repository.get(activityId)
             if (loaded == null) {
-                _state.update { it.copy(loading = false, message = "Activity introuvable.") }
+                local.update { it.copy(loading = false, message = "Activity introuvable.") }
                 return@launch
             }
             activity = loaded
-            _state.value = RunUiState(
-                loading = false,
-                title = loaded.name,
-                steps = loaded.steps.map { step ->
-                    StepUi(
-                        label = registry.find(step.serviceId)?.displayName ?: step.serviceId,
-                        params = step.params.entries.joinToString { "${it.key}=${it.value}" },
-                    )
-                },
-                missingPermissions = engine.missingPermissions(loaded),
+            local.update {
+                it.copy(
+                    loading = false,
+                    title = loaded.name,
+                    template = controller.stepsOf(loaded),
+                    usesForeground = controller.needsForeground(loaded),
+                )
+            }
+            refreshPermissions()
+        }
+    }
+
+    /** Recalcule les permissions manquantes (à appeler au retour de la boîte de dialogue système). */
+    fun refreshPermissions() {
+        val a = activity ?: return
+        local.update {
+            it.copy(
+                missing = engine.missingPermissions(a),
+                // POST_NOTIFICATIONS n'existe qu'à partir d'Android 13.
+                notificationMissing = it.usesForeground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !permissions.isGranted(Manifest.permission.POST_NOTIFICATIONS),
             )
         }
     }
 
-    /** À rappeler après le retour de la boîte de dialogue de permission. */
-    fun refreshPermissions() {
-        val a = activity ?: return
-        _state.update { it.copy(missingPermissions = engine.missingPermissions(a)) }
-    }
-
-    fun onPermissionDenied() {
-        _state.update { it.copy(permissionDenied = true, message = "Permission du micro refusée : l'activity ne peut pas démarrer.") }
+    /** Résultat de la demande de permissions : démarre si les permissions *bloquantes* sont accordées. */
+    fun onPermissionsResult() {
+        local.update { it.copy(notificationAsked = true) }
+        refreshPermissions()
+        if (local.value.missing.isEmpty()) start()
+        else local.update { it.copy(denied = true, message = "Permission du micro refusée : l'activity ne peut pas démarrer.") }
     }
 
     fun start() {
         val a = activity ?: return
-        job?.cancel()
-        _state.update { s ->
-            s.copy(
-                running = true,
-                message = null,
-                permissionDenied = false,
-                steps = s.steps.map { it.copy(status = StepStatus.PENDING, detail = null) },
-            )
-        }
-        job = viewModelScope.launch { engine.run(a).collect { onEvent(it) } }
-    }
-
-    fun stop() {
-        job?.cancel() // annule le service en cours (micro et voix libérés)
-        _state.update { s ->
-            s.copy(
-                running = false,
-                message = "Exécution interrompue.",
-                steps = s.steps.map { if (it.status == StepStatus.RUNNING) it.copy(status = StepStatus.PENDING) else it },
-            )
+        local.update { it.copy(message = null, denied = false) }
+        if (!controller.start(a)) {
+            local.update { it.copy(message = "Une autre activity est déjà en cours : arrêtez-la d'abord.") }
         }
     }
 
-    private fun onEvent(event: ExecutionEvent) = _state.update { s ->
-        when (event) {
-            is ExecutionEvent.Started -> s
-            is ExecutionEvent.StepStarted -> s.withStep(event.index) { it.copy(status = StepStatus.RUNNING) }
-            is ExecutionEvent.StepSucceeded -> s.withStep(event.index) {
-                it.copy(status = StepStatus.DONE, detail = event.output?.let { out -> "Sortie : $out" })
-            }
-            is ExecutionEvent.StepFailed -> s.withStep(event.index) {
-                it.copy(status = StepStatus.FAILED, detail = event.error.message)
-            }
-            is ExecutionEvent.Finished -> s.copy(
-                running = false,
-                message = if (event.success) "Activity terminée." else "Activity arrêtée sur une erreur.",
-            )
-        }
-    }
-
-    private fun RunUiState.withStep(index: Int, transform: (StepUi) -> StepUi) =
-        copy(steps = steps.mapIndexed { i, step -> if (i == index) transform(step) else step })
+    fun stop() = controller.stop()
 
     override fun onCleared() {
-        registry.releaseAll() // libère le moteur TTS, etc. quand l'écran est quitté
+        // Exécution liée à l'écran : on l'arrête en quittant. Exécution sous Foreground Service : elle continue.
+        controller.stopIfScreenBound(activityId)
     }
 }
