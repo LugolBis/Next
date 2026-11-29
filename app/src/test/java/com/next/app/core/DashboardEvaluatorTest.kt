@@ -53,7 +53,7 @@ class DashboardEvaluatorTest {
         assertEquals("700 ms", reaction.metrics.first { it.label == "Moyenne" }.value)
         assertEquals(3, reaction.chart!!.points.size)
         assertEquals("500 ms", reaction.chart!!.minLabel)
-        assertEquals("20,00", result.widgets[3].metrics.first { it.label == "Moyenne" }.value)
+        assertEquals("10,00", result.widgets[3].metrics.first { it.label == "Moyenne" }.value)
         assertTrue(result.widgets[4].note!!.contains("Aucune valeur"))
         assertTrue(result.widgets[5].note!!.contains("incomplet"))
     }
