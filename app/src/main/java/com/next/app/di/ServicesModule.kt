@@ -7,6 +7,7 @@ import com.next.app.services.DashBoardService
 import com.next.app.services.ListenerService
 import com.next.app.services.SpeakerService
 import com.next.app.services.WaitService
+import com.next.app.services.VibrateService
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
