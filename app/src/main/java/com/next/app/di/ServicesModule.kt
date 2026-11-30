@@ -26,4 +26,5 @@ abstract class ServicesModule {
     @Binds @IntoSet abstract fun clock(impl: ClockService): NextService
     @Binds @IntoSet abstract fun bi(impl: BiService): NextService
     @Binds @IntoSet abstract fun dashboard(impl: DashBoardService): NextService
+    @Binds @IntoSet abstract fun vibrate(impl: VibrateService): NextService
 }
