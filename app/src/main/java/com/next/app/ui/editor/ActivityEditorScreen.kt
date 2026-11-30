@@ -51,6 +51,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.filled.FileOpen
 import com.next.app.core.engine.ValidationIssue
 import com.next.app.core.model.Activity
 import com.next.app.core.model.ServiceCall
@@ -65,6 +71,33 @@ fun ActivityEditorScreen(
     viewModel: ActivityEditorViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.importError) {
+        state.importError?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.clearImportError()
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = runCatching {
+            context.contentResolver.openInputStream(uri)
+                ?.bufferedReader(Charsets.UTF_8)
+                ?.use { it.readText() }
+        }.getOrNull()
+        if (text == null) {
+            viewModel.reportImportError("Impossible de lire le fichier sélectionné.")
+        } else {
+            viewModel.importActivity(text)
+        }
+    }
+
     LaunchedEffect(state.saved) { if (state.saved) onClose() }
 
     Scaffold(
@@ -104,6 +137,21 @@ fun ActivityEditorScreen(
                         label = { Text("Description (facultative)") },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+
+                item {
+                    OutlinedButton(
+                        onClick = {
+                            importLauncher.launch(
+                                arrayOf("application/json", "text/plain", "application/octet-stream")
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.FileOpen, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Importer depuis un fichier JSON")
+                    }
                 }
 
                 item { SectionTitle("Variables globales") }

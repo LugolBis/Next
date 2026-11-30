@@ -12,6 +12,7 @@ import com.next.app.core.registry.ServiceRegistry
 import com.next.app.core.service.NextService
 import com.next.app.storage.ActivityRepository
 import com.next.app.ui.navigation.NEW_ACTIVITY_ID
+import com.next.app.storage.NextJson
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -32,6 +33,8 @@ data class EditorState(
     val saved: Boolean = false,
     /** Étape qui vient d'être déplacée (monter/descendre) : l'UI la met brièvement en évidence. */
     val movedStepId: String? = null,
+    /** Message d'erreur lors de l'import d'un fichier JSON (affiché en snackbar). */
+    val importError: String? = null,
 )
 
 @HiltViewModel
@@ -115,6 +118,32 @@ class ActivityEditorViewModel @Inject constructor(
             _state.update { it.copy(saved = true) }
         }
     }
+
+    // Import an activity from a JSON file
+    fun importActivity(text: String) {
+        val imported = try {
+            NextJson.decodeFromString(Activity.serializer(), text)
+        } catch (e: Exception) {
+            _state.update {
+                it.copy(importError = "Fichier JSON invalide : ${e.message ?: "format inattendu"}")
+            }
+            return
+        }
+        _state.update { s ->
+            s.copy(
+                draft = imported.copy(id = s.draft.id),
+                issues = emptyList(),
+                showIssues = false,
+                importError = null,
+            )
+        }
+    }
+
+    fun reportImportError(message: String) =
+        _state.update { it.copy(importError = message) }
+
+    fun clearImportError() =
+        _state.update { it.copy(importError = null) }
 
     // --- Utilitaires ------------------------------------------------------------------------
     private fun updateStep(index: Int, transform: (ServiceCall) -> ServiceCall) =
