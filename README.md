@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="design/logo.svg" width="280" alt="Next">
+  <img src="design/logo.svg" width="280" alt="Next" style="background-color: white; border-radius: 20px;">
 </p>
 
 <h3 align="center">Say it. Chain it. Measure it.</h3>
