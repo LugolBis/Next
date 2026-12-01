@@ -61,6 +61,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.clickable
 import com.next.app.core.engine.ValidationIssue
 import com.next.app.core.model.Activity
 import com.next.app.core.model.ServiceCall
