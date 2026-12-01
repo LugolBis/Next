@@ -3,8 +3,10 @@ package com.next.app.di
 import com.next.app.core.service.NextService
 import com.next.app.services.BiService
 import com.next.app.services.ClockService
+import com.next.app.services.ConditionService
 import com.next.app.services.DashBoardService
 import com.next.app.services.ListenerService
+import com.next.app.services.LoopService
 import com.next.app.services.SpeakerService
 import com.next.app.services.WaitService
 import com.next.app.services.VibrateService
@@ -28,4 +30,6 @@ abstract class ServicesModule {
     @Binds @IntoSet abstract fun bi(impl: BiService): NextService
     @Binds @IntoSet abstract fun dashboard(impl: DashBoardService): NextService
     @Binds @IntoSet abstract fun vibrate(impl: VibrateService): NextService
+    @Binds @IntoSet abstract fun loop(impl: LoopService): NextService
+    @Binds @IntoSet abstract fun condition(impl: ConditionService): NextService
 }

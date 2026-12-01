@@ -44,7 +44,7 @@ object TimeModule {
 object StorageModule {
     @Provides @Singleton
     fun activityRepository(storage: AppStorage): ActivityRepository =
-        JsonActivityRepository(file = storage.activitiesFile, seed = SampleActivities.demo())
+        JsonActivityRepository(file = storage.activitiesFile, seed = SampleActivities.demo() + SampleActivities.loopDemo())
 
     @Provides @Singleton
     fun dashboardRepository(storage: AppStorage): DashboardRepository =

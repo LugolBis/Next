@@ -29,7 +29,50 @@ data class ParamSpec(
      * [ExecutionContext.variables]) et le validateur vérifie que chaque nom est défini.
      */
     val variableList: Boolean = false,
+    /**
+     * Vrai si le paramètre est une **expression** (ex. `$I >= 5 && time($T1) - time($T0) < 3000`) : jamais
+     * substituée textuellement (une valeur contenant des guillemets ou des opérateurs fausserait l'analyse,
+     * voire permettrait d'injecter du code) ; le service lie lui-même les `$NOM` aux variables du contexte.
+     * Le validateur analyse la syntaxe et vérifie que les variables citées existent.
+     */
+    val expression: Boolean = false,
 )
+
+/**
+ * Emplacement nommé où un service « bloc » (ex. `loop`) accueille des étapes imbriquées.
+ * @property label libellé affiché dans l'éditeur au-dessus des étapes de cet emplacement.
+ */
+data class SlotSpec(val name: String, val label: String, val description: String = "")
+
+/** Résultat d'une vérification statique propre à un service ([NextService.validate]). */
+data class StepCheck(val message: String, val warning: Boolean = false)
+
+/**
+ * Accès d'un service « bloc » à ses étapes imbriquées. Fourni par l'engine dans [ExecutionContext.block].
+ *
+ * Portée des variables : **une seule portée par exécution**. Les variables globales et les sorties de toutes les
+ * étapes (y compris celles situées dans des blocs) y sont visibles par les étapes suivantes, à l'intérieur comme
+ * après le bloc. Un bloc peut en outre définir une variable *locale* (ex. l'index d'une boucle) en la sauvegardant
+ * puis en la restaurant : voir [variable] et [setVariable].
+ */
+interface BlockRunner {
+    fun hasSteps(slot: String): Boolean
+
+    /**
+     * Exécute une fois les étapes de [slot], dans l'ordre. Renvoie la **sortie de la dernière étape** (ou `null`).
+     * Si une étape imbriquée échoue, son erreur est **relancée** : laissez-la se propager pour arrêter l'activity.
+     */
+    suspend fun runSlot(slot: String): String?
+
+    /** Valeur *courante* d'une variable (contrairement à [ExecutionContext.variables], figé à l'appel). */
+    fun variable(name: String): String?
+
+    /** Définit une variable ; `null` la supprime. */
+    fun setVariable(name: String, value: String?)
+
+    /** Signale le début de l'itération [number] (1, 2, …) : l'écran d'exécution réinitialise les étapes imbriquées. */
+    suspend fun markIteration(number: Int)
+}
 
 /**
  * Contexte d'exécution transmis à un service. Volontairement sans `android.content.Context` :
@@ -40,12 +83,14 @@ data class ParamSpec(
  * @property variables copie *en lecture seule* des variables au moment de l'appel (globales + sorties
  *   des étapes précédentes).
  * @property runStartedAtMillis instant de démarrage du run (epoch millis UTC) : identifie le run.
+ * @property block non nul uniquement pour un service qui déclare des [NextService.slots].
  */
 class ExecutionContext(
     val activityId: String,
     val activityName: String,
     val variables: Map<String, String>,
     val runStartedAtMillis: Long,
+    val block: BlockRunner? = null,
 )
 
 /**
@@ -55,6 +100,12 @@ class ExecutionContext(
 class ServiceParams(private val values: Map<String, String>) {
     fun string(name: String): String =
         values[name] ?: throw InvalidParameterException(name, "valeur manquante")
+
+    /** Valeur d'un paramètre facultatif sans défaut (`null` s'il n'est pas renseigné). */
+    fun stringOrNull(name: String): String? = values[name]
+
+    fun intOrNull(name: String): Int? =
+        values[name]?.let { it.trim().toIntOrNull() ?: throw InvalidParameterException(name, "entier attendu") }
 
     fun int(name: String): Int =
         string(name).trim().toIntOrNull() ?: throw InvalidParameterException(name, "entier attendu")

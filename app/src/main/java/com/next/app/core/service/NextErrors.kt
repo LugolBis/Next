@@ -32,6 +32,10 @@ class ServiceUnavailableException(detail: String, cause: Throwable? = null) :
 /** Le service n'a pas abouti dans le délai demandé. */
 class ServiceTimeoutException(detail: String) : NextException(detail)
 
+/** Une Condition marquée `failIfFalse` est fausse. */
+class ConditionNotMetException(val expression: String) :
+    NextException("Condition non satisfaite : $expression")
+
 /** Exception inattendue levée par un service. */
 class ServiceFailureException(val serviceId: String, cause: Throwable) :
     NextException("Le service « $serviceId » a échoué : ${cause.message ?: cause::class.simpleName}", cause)

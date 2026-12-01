@@ -32,4 +32,9 @@ data class ServiceCall(
     val params: Map<String, String> = emptyMap(),
     /** Si renseigné, la sortie du service est stockée dans cette variable (visible des étapes suivantes). */
     val outputVariable: String? = null,
+    /**
+     * Étapes imbriquées d'un service « bloc », par nom d'emplacement (ex. `loop` : `body`, `stopWhen`).
+     * Vide pour un service ordinaire. Les anciens fichiers JSON (sans ce champ) restent lisibles.
+     */
+    val slots: Map<String, List<ServiceCall>> = emptyMap(),
 )

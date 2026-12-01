@@ -1,5 +1,7 @@
 package com.next.app.core.service
 
+import com.next.app.core.model.ServiceCall
+
 /**
  * Contrat d'un service Next. Pour en ajouter un :
  *  1. créer une classe qui implémente cette interface (annotée `@Singleton` + `@Inject constructor`) ;
@@ -28,6 +30,21 @@ interface NextService {
      * Android (notification persistante) : voir `run/RunController`.
      */
     val requiresForeground: Boolean get() = false
+
+    /**
+     * Emplacements d'étapes imbriquées : non vide = **service « bloc »** (ex. `loop`). L'éditeur affiche alors des
+     * blocs, et `execute` reçoit un [BlockRunner] dans [ExecutionContext.block] pour exécuter ces étapes.
+     */
+    val slots: List<SlotSpec> get() = emptyList()
+
+    /** Vérifications statiques propres au service sur l'étape [call] (avant sauvegarde/exécution). */
+    fun validate(call: ServiceCall): List<StepCheck> = emptyList()
+
+    /**
+     * Variables que ce bloc définit **uniquement à l'intérieur** de ses emplacements (ex. l'index d'une boucle) :
+     * visibles dans les étapes imbriquées, retirées (ou restaurées) à la sortie.
+     */
+    fun scopedVariables(call: ServiceCall): Set<String> = emptySet()
 
     /**
      * Exécute le service. Fonction `suspend` : doit être **annulable** (respecter la coopération

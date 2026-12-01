@@ -136,7 +136,7 @@ object StepTree {
         val moved = find(steps, movedId) ?: return emptyList()
         val rows = flatten(steps, slotsOf).filterIsInstance<StepRow>()
         val current = rows.firstOrNull { it.step.id == movedId }
-        val targets = mutableListOf<MoveTarget>(MoveTarget(null, null, "Racine de l'activity"))
+        val targets = mutableListOf(MoveTarget(null, null, "Racine de l'activity"))
         rows.filter { !containsId(moved, it.step.id) }.forEach { row ->
             slotsOf(row.step.serviceId).forEach { spec ->
                 targets += MoveTarget(row.step.id, spec.name, "Étape ${row.number} (${nameOf(row.step.serviceId)}) › ${spec.label}")

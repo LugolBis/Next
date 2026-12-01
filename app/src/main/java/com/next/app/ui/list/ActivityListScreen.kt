@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.next.app.core.model.Activity
+import com.next.app.core.model.StepTree
 import com.next.app.ui.navigation.HomeScaffold
 import com.next.app.ui.navigation.Section
 
@@ -104,7 +105,7 @@ private fun ActivityCard(activity: Activity, onRun: () -> Unit, onEdit: () -> Un
                 Text(activity.description, style = MaterialTheme.typography.bodyMedium)
             }
             Text(
-                "${activity.steps.size} étape(s) · ${activity.variables.size} variable(s)",
+                "${StepTree.count(activity.steps)} étape(s) · ${activity.variables.size} variable(s)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
