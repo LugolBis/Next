@@ -1,53 +1,69 @@
 package com.next.app.core.engine
 
+import com.next.app.core.expr.ExpressionParser
+import com.next.app.core.expr.ExpressionSyntaxException
 import com.next.app.core.model.Activity
 import com.next.app.core.registry.ServiceRegistry
 
-/** Problème détecté dans une activity ; [stepIndex] est `null` pour un problème global. */
-data class ValidationIssue(val stepIndex: Int?, val message: String)
+/**
+ * Problème détecté dans une activity. [stepId] identifie l'étape concernée (`null` = problème global).
+ * Un [warning] n'empêche pas l'enregistrement ; une erreur, si.
+ */
+data class ValidationIssue(val stepId: String?, val message: String, val warning: Boolean = false)
 
-/** Validation statique (avant sauvegarde / exécution). Pure et testable. */
+/** Validation statique (avant sauvegarde / exécution), blocs imbriqués compris. Pure et testable. */
 object ActivityValidator {
+    /** Niveaux d'imbrication maximum (au-delà, l'éditeur devient illisible). */
+    const val MAX_DEPTH = 5
 
     fun validate(activity: Activity, registry: ServiceRegistry): List<ValidationIssue> {
         val issues = mutableListOf<ValidationIssue>()
 
         if (activity.name.isBlank()) issues += ValidationIssue(null, "Le nom de l'activity est obligatoire.")
 
-        // Variables « disponibles » à l'étape courante : globales + sorties des étapes précédentes.
-        val defined = mutableSetOf<String>()
+        val seen = mutableSetOf<String>()
         activity.variables.forEach { variable ->
             when {
                 !VariableResolver.NAME_REGEX.matches(variable.name) ->
                     issues += ValidationIssue(null, "Nom de variable invalide : « ${variable.name} » (lettres, chiffres et _, sans commencer par un chiffre).")
-                !defined.add(variable.name) ->
+                !seen.add(variable.name) ->
                     issues += ValidationIssue(null, "Variable en double : ${variable.name}")
             }
         }
 
-        activity.steps.forEachIndexed { index, step ->
-            val service = registry.find(step.serviceId)
+        ScopeWalker.walk(activity, registry) { step, service, visible, depth ->
+            fun error(message: String) { issues += ValidationIssue(step.id, message) }
+
+            if (depth > MAX_DEPTH) error("Imbrication trop profonde (maximum $MAX_DEPTH niveaux de blocs).")
             if (service == null) {
-                issues += ValidationIssue(index, "Service inconnu : « ${step.serviceId} ».")
-                return@forEachIndexed
+                error("Service inconnu : « ${step.serviceId} ».")
+                return@walk
             }
+
             service.parameters.forEach { spec ->
                 val raw = step.params[spec.name]?.takeIf { it.isNotBlank() } ?: spec.defaultValue
                 if (raw == null) {
-                    if (spec.required) issues += ValidationIssue(index, "Paramètre obligatoire manquant : ${spec.name}.")
-                } else {
-                    val referenced =
-                        if (spec.variableList) VariableNameList.parse(raw).toSet()
-                        else VariableResolver.referencedVariables(raw)
-                    referenced
-                        .filterNot { it in defined }
-                        .forEach { issues += ValidationIssue(index, "Variable non définie : \$$it (paramètre ${spec.name}).") }
+                    if (spec.required) error("Paramètre obligatoire manquant : ${spec.name}.")
+                    return@forEach
                 }
+                val referenced: Set<String> = when {
+                    spec.expression -> try {
+                        ExpressionParser.variables(ExpressionParser.parse(raw))
+                    } catch (e: ExpressionSyntaxException) {
+                        error("Expression invalide (${spec.name}) : ${e.message}")
+                        emptySet()
+                    }
+                    spec.variableList -> VariableNameList.parse(raw).toSet()
+                    else -> VariableResolver.referencedVariables(raw)
+                }
+                referenced.filterNot { it in visible }.forEach { error("Variable non définie : \$$it (paramètre ${spec.name}).") }
             }
+
             step.outputVariable?.takeIf { it.isNotBlank() }?.let { output ->
-                if (VariableResolver.NAME_REGEX.matches(output)) defined += output
-                else issues += ValidationIssue(index, "Nom de variable de sortie invalide : « $output ».")
+                if (!VariableResolver.NAME_REGEX.matches(output)) error("Nom de variable de sortie invalide : « $output ».")
             }
+
+            service.validate(step).forEach { issues += ValidationIssue(step.id, it.message, it.warning) }
         }
         return issues
     }

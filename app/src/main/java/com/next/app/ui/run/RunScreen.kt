@@ -41,6 +41,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -49,6 +51,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.next.app.platform.BatteryOptimizations
 import com.next.app.run.StepState
 import com.next.app.run.StepStatus
+import com.next.app.run.RowKind
+import com.next.app.ui.common.BlockRails
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -134,8 +138,8 @@ fun RunScreen(onBack: () -> Unit, viewModel: RunViewModel = hiltViewModel()) {
                     }
                 }
 
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(state.steps) { index, step -> StepRow(index, step) }
+                LazyColumn {
+                    items(state.steps, key = { it.id }) { row -> RunRow(row) }
                 }
             }
         }
@@ -148,19 +152,34 @@ private fun Hint(text: String) {
 }
 
 @Composable
-private fun StepRow(index: Int, step: StepState) {
-    ElevatedCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatusIcon(step.status)
-            Column(Modifier.weight(1f)) {
-                Text("${index + 1}. ${step.label}", style = MaterialTheme.typography.titleSmall)
-                if (step.params.isNotBlank()) Text(step.params, style = MaterialTheme.typography.bodySmall)
-                step.detail?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (step.status == StepStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    )
+private fun RunRow(row: StepState) {
+    BlockRails(row.depth) {
+        if (row.kind == RowKind.SLOT) {
+            Text(
+                row.label.uppercase(),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        } else {
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StatusIcon(row.status)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "${row.number}. ${row.label}" + (row.iteration?.let { "  ·  itération $it" } ?: ""),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        if (row.params.isNotBlank()) Text(row.params, style = MaterialTheme.typography.bodySmall)
+                        row.detail?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (row.status == StepStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
                 }
             }
         }

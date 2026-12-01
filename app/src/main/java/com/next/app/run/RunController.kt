@@ -5,6 +5,9 @@ import com.next.app.core.engine.ActivityEngine
 import com.next.app.core.engine.ExecutionEvent
 import com.next.app.core.model.Activity
 import com.next.app.core.registry.ServiceRegistry
+import com.next.app.core.model.SlotRow
+import com.next.app.core.model.StepRow
+import com.next.app.core.model.StepTree
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,15 +48,26 @@ class RunController @Inject constructor(
     private var currentRun = 0
 
     fun needsForeground(activity: Activity): Boolean =
-        activity.steps.any { registry.find(it.serviceId)?.requiresForeground == true }
+        StepTree.allSteps(activity.steps).any { registry.find(it.serviceId)?.requiresForeground == true }
 
-    /** Étapes « en attente » d'une activity (affichage avant/pendant l'exécution). */
-    fun stepsOf(activity: Activity): List<StepState> = activity.steps.map { step ->
-        StepState(
-            label = registry.find(step.serviceId)?.displayName ?: step.serviceId,
-            params = step.params.entries.joinToString { "${it.key}=${it.value}" },
-        )
-    }
+    /**
+    * Lignes « en attente » d'une activity (affichage avant/pendant l'exécution) : étapes **et** en-têtes d'emplacements,
+    * aplatis avec leur profondeur.
+    */
+    fun stepsOf(activity: Activity): List<StepState> =
+        StepTree.flatten(activity.steps, { id -> registry.find(id)?.slots.orEmpty() }).mapNotNull { row ->
+            when (row) {
+                is StepRow -> StepState(
+                    id = row.step.id,
+                    label = registry.find(row.step.serviceId)?.displayName ?: row.step.serviceId,
+                    params = row.step.params.entries.joinToString { "${it.key}=${it.value}" },
+                    depth = row.depth,
+                    number = row.number,
+                )
+                is SlotRow -> StepState(id = row.key, label = row.spec.label, depth = row.depth, kind = RowKind.SLOT)
+                else -> null
+            }
+        }
 
     /** Démarre [activity] ; renvoie faux si une exécution est déjà en cours. */
     @Synchronized
@@ -113,13 +127,17 @@ class RunController @Inject constructor(
     private fun reduce(event: ExecutionEvent) = _state.update { s ->
         when (event) {
             is ExecutionEvent.Started -> s
-            is ExecutionEvent.StepStarted -> s.withStep(event.index) { it.copy(status = StepStatus.RUNNING) }
-            is ExecutionEvent.StepSucceeded -> s.withStep(event.index) {
+            is ExecutionEvent.StepStarted -> s.withStep(event.stepId) { it.copy(status = StepStatus.RUNNING, detail = null) }
+            is ExecutionEvent.StepSucceeded -> s.withStep(event.stepId) {
                 it.copy(status = StepStatus.DONE, detail = event.output?.let { out -> "Sortie : $out" })
             }
-            is ExecutionEvent.StepFailed -> s.withStep(event.index) {
-                it.copy(status = StepStatus.FAILED, detail = event.error.message)
+            is ExecutionEvent.StepFailed -> s.withStep(event.stepId) {
+                it.copy(
+                    status = StepStatus.FAILED,
+                    detail = if (event.nested) "↳ une étape imbriquée a échoué" else event.error.message,
+                )
             }
+            is ExecutionEvent.IterationStarted -> s.startIteration(event.stepId, event.iteration)
             is ExecutionEvent.Finished -> s.copy(
                 running = false,
                 message = if (event.success) "Activity terminée." else "Activity arrêtée sur une erreur.",
@@ -127,6 +145,27 @@ class RunController @Inject constructor(
         }
     }
 
-    private fun RunState.withStep(index: Int, transform: (StepState) -> StepState) =
-        copy(steps = steps.mapIndexed { i, step -> if (i == index) transform(step) else step })
+    /**
+    * Début de l'itération [iteration] d'un bloc : on mémorise le numéro et on remet « en attente » tout ce qui est
+    * imbriqué dedans (lignes suivantes plus profondes), pour que chaque tour s'affiche proprement.
+    */
+    private fun RunState.startIteration(id: String, iteration: Int): RunState {
+        val start = steps.indexOfFirst { it.id == id }
+        if (start < 0) return this
+        val depth = steps[start].depth
+        var end = start + 1
+        while (end < steps.size && steps[end].depth > depth) end++
+        return copy(
+            steps = steps.mapIndexed { i, row ->
+                when {
+                    i == start -> row.copy(iteration = iteration)
+                    i in (start + 1) until end -> row.copy(status = StepStatus.PENDING, detail = null, iteration = null)
+                    else -> row
+                }
+            },
+        )
+    }
+
+    private fun RunState.withStep(id: String, transform: (StepState) -> StepState) =
+        copy(steps = steps.map { if (it.id == id) transform(it) else it })
 }

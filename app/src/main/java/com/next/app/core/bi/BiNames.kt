@@ -2,6 +2,7 @@ package com.next.app.core.bi
 
 import com.next.app.core.engine.VariableNameList
 import com.next.app.core.model.Activity
+import com.next.app.core.model.StepTree
 
 /** Noms du service `bi`, partagés avec l'éditeur de dashboards (sans dépendre du package `services`). */
 object BiNames {
@@ -13,12 +14,14 @@ object BiNames {
      * toutes les variables connues (globales + sorties d'étapes) : sert de suggestions dans l'éditeur.
      */
     fun recordedVariables(activity: Activity): List<String> {
-        val recorded = activity.steps
+        val all = StepTree.allSteps(activity.steps)
+        val recorded = all
             .filter { it.serviceId == SERVICE_ID }
             .flatMap { VariableNameList.parse(it.params[PARAM_VARIABLES].orEmpty()) }
             .distinct()
+
         if (recorded.isNotEmpty()) return recorded
-        return (activity.variables.map { it.name } + activity.steps.mapNotNull { it.outputVariable })
+        return (activity.variables.map { it.name } + all.mapNotNull { it.outputVariable })
             .filter { it.isNotBlank() }.distinct()
     }
 }
