@@ -32,6 +32,7 @@ How fast do you *really* react? Say "next" and Next tells you, to the millisecon
 - 🔌 **Truly extensible.** A new service is **one Kotlin class and one line of wiring**. No core changes.
 - 🚀 **CI included.** Every push produces an installable APK; every tag produces a GitHub Release.
 - 📦​ **Update safe.** You can easily update the application without fear data or configuration lost.
+- 🔁 **Loops and conditions.** Nest blocks, repeat steps N times or until a condition holds, with real variable scoping and a small expression language (casts, arithmetic, comparisons).
 
 ## What's in the box
 
@@ -41,6 +42,8 @@ How fast do you *really* react? Say "next" and Next tells you, to the millisecon
 | `speaker` | Reads text aloud (English text-to-speech) | - |
 | `clock` | Current time (Europe/Paris by default; ISO-8601 or epoch millis) | Timestamp |
 | `wait` | Pauses for N seconds | - |
+| `loop` | A **block**: repeats nested steps N times and/or until a stop condition is true; loops nest | Number of iterations |
+| `condition` | Evaluates an expression (casts, arithmetic, comparisons) | `true` / `false` |
 | `bi` | Saves chosen variables of the current run to local SQLite | Run key |
 | `dashboard` | Evaluates a dashboard and summarises it in text | Summary text |
 
