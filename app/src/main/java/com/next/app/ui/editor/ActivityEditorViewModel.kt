@@ -35,6 +35,7 @@ data class EditorState(
     val movedStepId: String? = null,
     /** Message d'erreur lors de l'import d'un fichier JSON (affiché en snackbar). */
     val importError: String? = null,
+    val collapsedStepIds: Set<String> = emptySet(),
 )
 
 @HiltViewModel
@@ -144,6 +145,15 @@ class ActivityEditorViewModel @Inject constructor(
 
     fun clearImportError() =
         _state.update { it.copy(importError = null) }
+
+    fun toggleStepCollapsed(stepId: String) = _state.update { s ->
+        s.copy(
+            collapsedStepIds = if (stepId in s.collapsedStepIds)
+                s.collapsedStepIds - stepId
+            else
+                s.collapsedStepIds + stepId,
+        )
+    }
 
     // --- Utilitaires ------------------------------------------------------------------------
     private fun updateStep(index: Int, transform: (ServiceCall) -> ServiceCall) =

@@ -57,6 +57,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.draw.rotate
 import com.next.app.core.engine.ValidationIssue
 import com.next.app.core.model.Activity
 import com.next.app.core.model.ServiceCall
@@ -175,6 +179,8 @@ fun ActivityEditorScreen(
                     StepCard(
                         modifier = Modifier.animateItem(), // glisse en douceur vers sa nouvelle position
                         highlighted = step.id == state.movedStepId,
+                        collapsed = step.id in state.collapsedStepIds,
+                        onToggleCollapse = { viewModel.toggleStepCollapsed(step.id) },
                         index = index,
                         count = draft.steps.size,
                         step = step,
@@ -249,6 +255,8 @@ private fun VariableRow(variable: Variable, onChange: (String, String) -> Unit, 
 private fun StepCard(
     modifier: Modifier,
     highlighted: Boolean,
+    collapsed: Boolean,
+    onToggleCollapse: () -> Unit,
     index: Int,
     count: Int,
     step: ServiceCall,
@@ -262,16 +270,45 @@ private fun StepCard(
     onRemove: () -> Unit,
 ) {
     val service = services.firstOrNull { it.id == step.serviceId }
+    
     // Fondu vers la couleur d'accent puis retour : signale clairement « cette étape vient de bouger ».
     val container by animateColorAsState(
         targetValue = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
         animationSpec = tween(durationMillis = 500),
         label = "stepHighlight",
     )
+
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (collapsed) 0f else 90f,
+        label = "chevronRotation",
+    )
+
     ElevatedCard(modifier.fillMaxWidth(), colors = CardDefaults.elevatedCardColors(containerColor = container)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Étape ${index + 1}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = onToggleCollapse) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = if (collapsed) "Développer l'étape" else "Réduire l'étape",
+                        modifier = Modifier.rotate(chevronRotation),
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onToggleCollapse)   // cible de tap plus grande
+                        .padding(vertical = 4.dp),
+                ) {
+                    Text("Étape ${index + 1}", style = MaterialTheme.typography.titleSmall)
+                    if (collapsed) {
+                        Text(
+                            text = service?.displayName.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 IconButton(onClick = { onMove(-1) }, enabled = index > 0) {
                     Icon(Icons.Default.KeyboardArrowUp, "Monter l'étape")
                 }
@@ -281,43 +318,54 @@ private fun StepCard(
                 IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "Supprimer l'étape") }
             }
 
-            ServicePicker(selectedId = step.serviceId, services = services, onSelect = onChangeService)
-
-            service?.parameters?.forEach { spec ->
-                val value = step.params[spec.name].orEmpty()
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { onParam(spec.name, it) },
-                    label = { Text(spec.name + (if (spec.required) " *" else "") + " (${spec.type.label})") },
-                    placeholder = { spec.defaultValue?.let { Text(it) } },
-                    supportingText = { if (spec.description.isNotBlank()) Text(spec.description) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (variableNames.isNotEmpty()) {
-                    // Raccourcis : touche une variable pour l'insérer à la fin du champ.
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        variableNames.forEach { name ->
-                            AssistChip(
-                                onClick = {
-                                    val separator = if (spec.variableList && value.isNotBlank()) ", " else ""
-                                    onParam(spec.name, value + separator + "\$" + name)
-                                },
-                                label = { Text("\$$name") },
-                            )
-                        }
-                    }
-                }
+            // Erreurs toujours visibles, même replié
+            if (collapsed) {
+                issues.forEach { ErrorText(it.message) }
             }
 
-            OutlinedTextField(
-                value = step.outputVariable.orEmpty(),
-                onValueChange = onOutput,
-                label = { Text("Stocker la sortie dans la variable (facultatif)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            AnimatedVisibility(visible = !collapsed) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ServicePicker(selectedId = step.serviceId, services = services, onSelect = onChangeService)
 
-            issues.forEach { ErrorText(it.message) }
+                    service?.parameters?.forEach { spec ->
+                        val value = step.params[spec.name].orEmpty()
+                        OutlinedTextField(
+                            value = value,
+                            onValueChange = { onParam(spec.name, it) },
+                            label = { Text(spec.name + (if (spec.required) " *" else "") + " (${spec.type.label})") },
+                            placeholder = { spec.defaultValue?.let { Text(it) } },
+                            supportingText = { if (spec.description.isNotBlank()) Text(spec.description) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (variableNames.isNotEmpty()) {
+                            Row(
+                                Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                variableNames.forEach { name ->
+                                    AssistChip(
+                                        onClick = {
+                                            val separator = if (spec.variableList && value.isNotBlank()) ", " else ""
+                                            onParam(spec.name, value + separator + "\$" + name)
+                                        },
+                                        label = { Text("\$$name") },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = step.outputVariable.orEmpty(),
+                        onValueChange = onOutput,
+                        label = { Text("Stocker la sortie dans la variable (facultatif)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    issues.forEach { ErrorText(it.message) }
+                }
+            }
         }
     }
 }
