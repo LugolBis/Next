@@ -1,7 +1,12 @@
 package com.next.app.ui.editor
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,17 +19,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -37,6 +47,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -45,30 +57,34 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.ui.draw.rotate
-import androidx.compose.foundation.clickable
 import com.next.app.core.engine.ValidationIssue
-import com.next.app.core.model.Activity
-import com.next.app.core.model.ServiceCall
+import com.next.app.core.expr.ExpressionHelp
+import com.next.app.core.expr.ExpressionParser
+import com.next.app.core.model.AddRow
+import com.next.app.core.model.MoveTarget
+import com.next.app.core.model.SlotRow
+import com.next.app.core.model.StepRow
+import com.next.app.core.model.StepTree
 import com.next.app.core.model.Variable
 import com.next.app.core.service.NextService
+import com.next.app.core.service.SlotSpec
+import com.next.app.ui.common.BlockRails
 
-/** Éditeur sous forme de formulaire : infos, variables globales, puis séquence d'étapes. */
+/**
+ * Éditeur d'activity : infos, import JSON, variables globales, puis la séquence d'étapes présentée **en blocs**.
+ * Un service « bloc » (ex. Loop) affiche ses emplacements (« Répéter », « Arrêter quand ») avec leurs propres étapes,
+ * indentées et reliées par un rail vertical coloré ; chaque emplacement a son bouton « Ajouter une étape ».
+ *
+ * Chaque étape peut être repliée indépendamment (chevron), et un fichier JSON peut être importé depuis le stockage.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActivityEditorScreen(
@@ -76,6 +92,7 @@ fun ActivityEditorScreen(
     viewModel: ActivityEditorViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.saved) { if (state.saved) onClose() }
 
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -103,8 +120,6 @@ fun ActivityEditorScreen(
         }
     }
 
-    LaunchedEffect(state.saved) { if (state.saved) onClose() }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -115,16 +130,20 @@ fun ActivityEditorScreen(
                 actions = { TextButton(onClick = viewModel::save) { Text("Enregistrer") } },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         if (state.loading) {
             Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
         } else {
             val draft = state.draft
-            val globalIssues = state.issues.filter { it.stepIndex == null }
+            // L'arbre d'étapes est aplati en lignes (étape / en-tête d'emplacement / bouton d'ajout) : une seule liste
+            // paresseuse, des clés stables → `animateItem` anime les déplacements, y compris entre blocs.
+            val rows = remember(draft.steps) { StepTree.flatten(draft.steps, viewModel::slotsOf, withAddRows = true) }
+            val visibleIssues = state.issues.filter { state.showIssues || it.warning }
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
                     OutlinedTextField(
@@ -132,7 +151,7 @@ fun ActivityEditorScreen(
                         onValueChange = viewModel::setName,
                         label = { Text("Nom de l'activity") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     )
                 }
                 item {
@@ -140,10 +159,9 @@ fun ActivityEditorScreen(
                         value = draft.description,
                         onValueChange = viewModel::setDescription,
                         label = { Text("Description (facultative)") },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     )
                 }
-
                 item {
                     OutlinedButton(
                         onClick = {
@@ -151,7 +169,7 @@ fun ActivityEditorScreen(
                                 arrayOf("application/json", "text/plain", "application/octet-stream")
                             )
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     ) {
                         Icon(Icons.Default.FileOpen, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -168,7 +186,7 @@ fun ActivityEditorScreen(
                     )
                 }
                 item {
-                    OutlinedButton(onClick = viewModel::addVariable) {
+                    OutlinedButton(onClick = viewModel::addVariable, modifier = Modifier.padding(top = 4.dp)) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Ajouter une variable")
@@ -176,37 +194,42 @@ fun ActivityEditorScreen(
                 }
 
                 item { SectionTitle("Séquence de services") }
-                itemsIndexed(draft.steps, key = { _, step -> step.id }) { index, step ->
-                    StepCard(
-                        modifier = Modifier.animateItem(), // glisse en douceur vers sa nouvelle position
-                        highlighted = step.id == state.movedStepId,
-                        collapsed = step.id in state.collapsedStepIds,
-                        onToggleCollapse = { viewModel.toggleStepCollapsed(step.id) },
-                        index = index,
-                        count = draft.steps.size,
-                        step = step,
-                        services = viewModel.services,
-                        variableNames = availableVariables(draft, index),
-                        issues = state.issues.filter { it.stepIndex == index },
-                        onChangeService = { viewModel.changeService(index, it) },
-                        onParam = { name, value -> viewModel.setParam(index, name, value) },
-                        onOutput = { viewModel.setOutputVariable(index, it) },
-                        onMove = { delta -> viewModel.moveStep(index, delta) },
-                        onRemove = { viewModel.removeStep(index) },
-                    )
-                }
-                item {
-                    Button(onClick = viewModel::addStep) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Ajouter un service")
+                items(rows, key = { it.key }) { row ->
+                    when (row) {
+                        is StepRow -> BlockRails(row.depth, Modifier.animateItem()) {
+                            StepCard(
+                                row = row,
+                                services = viewModel.services,
+                                variableNames = state.visibleVariables[row.step.id].orEmpty(),
+                                issues = visibleIssues.filter { it.stepId == row.step.id },
+                                highlighted = row.step.id == state.movedStepId,
+                                collapsed = row.step.id in state.collapsedStepIds,
+                                onToggleCollapse = { viewModel.toggleStepCollapsed(row.step.id) },
+                                moveTargets = { viewModel.moveTargets(row.step.id) },
+                                onChangeService = { viewModel.changeService(row.step.id, it) },
+                                onParam = { name, value -> viewModel.setParam(row.step.id, name, value) },
+                                onOutput = { viewModel.setOutputVariable(row.step.id, it) },
+                                onMove = { delta -> viewModel.moveStep(row.step.id, delta) },
+                                onMoveTo = { viewModel.moveStepTo(row.step.id, it) },
+                                onRemove = { viewModel.removeStep(row.step.id) },
+                            )
+                        }
+                        is SlotRow -> BlockRails(row.depth, Modifier.animateItem()) { SlotHeader(row.spec) }
+                        is AddRow -> BlockRails(row.depth, Modifier.animateItem()) {
+                            AddStepButton(
+                                services = viewModel.services,
+                                label = if (row.parentId == null) "Ajouter un service" else "Ajouter une étape ici",
+                                onAdd = { serviceId -> viewModel.addStep(row.parentId, row.slot, serviceId) },
+                            )
+                        }
                     }
                 }
 
-                if (state.showIssues && globalIssues.isNotEmpty()) {
+                val globalIssues = visibleIssues.filter { it.stepId == null }
+                if (globalIssues.isNotEmpty()) {
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            globalIssues.forEach { ErrorText(it.message) }
+                        Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            globalIssues.forEach { IssueText(it) }
                         }
                     }
                 }
@@ -215,25 +238,27 @@ fun ActivityEditorScreen(
     }
 }
 
-/** Variables utilisables à l'étape [stepIndex] : globales + sorties des étapes précédentes. */
-private fun availableVariables(draft: Activity, stepIndex: Int): List<String> =
-    (draft.variables.map { it.name } + draft.steps.take(stepIndex).mapNotNull { it.outputVariable })
-        .filter { it.isNotBlank() }
-        .distinct()
-
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
 }
 
 @Composable
-private fun ErrorText(text: String) {
-    Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+private fun IssueText(issue: ValidationIssue) {
+    Text(
+        (if (issue.warning) "⚠ " else "") + issue.message,
+        color = if (issue.warning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 @Composable
 private fun VariableRow(variable: Variable, onChange: (String, String) -> Unit, onRemove: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        modifier = Modifier.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         OutlinedTextField(
             value = variable.name,
             onValueChange = { onChange(it, variable.value) },
@@ -252,39 +277,91 @@ private fun VariableRow(variable: Variable, onChange: (String, String) -> Unit, 
     }
 }
 
+/** En-tête d'un emplacement de bloc : « RÉPÉTER », « ARRÊTER QUAND »… */
+@Composable
+private fun SlotHeader(spec: SlotSpec) {
+    Column(Modifier.padding(start = 4.dp)) {
+        Text(
+            spec.label.uppercase(),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        if (spec.description.isNotBlank()) {
+            Text(spec.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Bouton qui ouvre directement la liste des services : on choisit puis l'étape est créée (pas de service « par défaut »). */
+@Composable
+private fun AddStepButton(services: List<NextService>, label: String, onAdd: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }) {
+            Icon(Icons.Default.Add, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(label)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            services.forEach { service ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(service.displayName)
+                            Text(service.description, style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onAdd(service.id)
+                    },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun StepCard(
-    modifier: Modifier,
-    highlighted: Boolean,
-    collapsed: Boolean,
-    onToggleCollapse: () -> Unit,
-    index: Int,
-    count: Int,
-    step: ServiceCall,
+    row: StepRow,
     services: List<NextService>,
     variableNames: List<String>,
     issues: List<ValidationIssue>,
+    highlighted: Boolean,
+    collapsed: Boolean,
+    onToggleCollapse: () -> Unit,
+    moveTargets: () -> List<MoveTarget>,
     onChangeService: (String) -> Unit,
     onParam: (String, String) -> Unit,
     onOutput: (String) -> Unit,
     onMove: (Int) -> Unit,
+    onMoveTo: (MoveTarget) -> Unit,
     onRemove: () -> Unit,
 ) {
+    val step = row.step
     val service = services.firstOrNull { it.id == step.serviceId }
-    
+    val colors = MaterialTheme.colorScheme
     // Fondu vers la couleur d'accent puis retour : signale clairement « cette étape vient de bouger ».
     val container by animateColorAsState(
-        targetValue = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        targetValue = when {
+            highlighted -> colors.primaryContainer
+            row.isBlock -> colors.surfaceContainerHigh // un bloc se distingue d'une étape simple
+            else -> colors.surfaceContainerLow
+        },
         animationSpec = tween(durationMillis = 500),
-        label = "stepHighlight",
+        label = "stepContainer",
     )
+    var menuOpen by remember { mutableStateOf(false) }
+    var helpOpen by remember { mutableStateOf(false) }
 
+    // Chevron animé : 0° = replié (pointe à droite), 90° = déplié (pointe en bas).
     val chevronRotation by animateFloatAsState(
         targetValue = if (collapsed) 0f else 90f,
         label = "chevronRotation",
     )
 
-    ElevatedCard(modifier.fillMaxWidth(), colors = CardDefaults.elevatedCardColors(containerColor = container)) {
+    ElevatedCard(Modifier.fillMaxWidth(), colors = CardDefaults.elevatedCardColors(containerColor = container)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onToggleCollapse) {
@@ -297,31 +374,53 @@ private fun StepCard(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clickable(onClick = onToggleCollapse)   // cible de tap plus grande
+                        .clickable(onClick = onToggleCollapse) // cible de tap plus grande
                         .padding(vertical = 4.dp),
                 ) {
-                    Text("Étape ${index + 1}", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        (if (row.isBlock) "Bloc " else "Étape ") + row.number,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                     if (collapsed) {
                         Text(
                             text = service?.displayName.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = colors.onSurfaceVariant,
                             maxLines = 1,
                         )
                     }
                 }
-                IconButton(onClick = { onMove(-1) }, enabled = index > 0) {
-                    Icon(Icons.Default.KeyboardArrowUp, "Monter l'étape")
+                IconButton(onClick = { onMove(-1) }, enabled = row.indexInSlot > 0) {
+                    Icon(Icons.Default.KeyboardArrowUp, "Monter")
                 }
-                IconButton(onClick = { onMove(1) }, enabled = index < count - 1) {
-                    Icon(Icons.Default.KeyboardArrowDown, "Descendre l'étape")
+                IconButton(onClick = { onMove(1) }, enabled = row.indexInSlot < row.siblingCount - 1) {
+                    Icon(Icons.Default.KeyboardArrowDown, "Descendre")
                 }
-                IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "Supprimer l'étape") }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Plus d'actions") }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        val targets = if (menuOpen) moveTargets() else emptyList()
+                        if (targets.isEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("Aucun autre emplacement") },
+                                onClick = { menuOpen = false },
+                                enabled = false,
+                            )
+                        }
+                        targets.forEach { target ->
+                            DropdownMenuItem(
+                                text = { Text("Déplacer vers : ${target.label}") },
+                                onClick = { menuOpen = false; onMoveTo(target) },
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, "Supprimer") }
             }
 
-            // Erreurs toujours visibles, même replié
+            // Erreurs toujours visibles, même replié.
             if (collapsed) {
-                issues.forEach { ErrorText(it.message) }
+                issues.forEach { IssueText(it) }
             }
 
             AnimatedVisibility(visible = !collapsed) {
@@ -330,15 +429,25 @@ private fun StepCard(
 
                     service?.parameters?.forEach { spec ->
                         val value = step.params[spec.name].orEmpty()
+                        // Erreur de syntaxe d'une expression : signalée en direct, pendant la saisie.
+                        val syntaxError = if (spec.expression && value.isNotBlank()) ExpressionParser.check(value) else null
                         OutlinedTextField(
                             value = value,
                             onValueChange = { onParam(spec.name, it) },
                             label = { Text(spec.name + (if (spec.required) " *" else "") + " (${spec.type.label})") },
                             placeholder = { spec.defaultValue?.let { Text(it) } },
-                            supportingText = { if (spec.description.isNotBlank()) Text(spec.description) },
+                            isError = syntaxError != null,
+                            supportingText = {
+                                if (syntaxError != null) Text(syntaxError, color = colors.error)
+                                else if (spec.description.isNotBlank()) Text(spec.description)
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        if (spec.expression) {
+                            TextButton(onClick = { helpOpen = true }) { Text("Aide : syntaxe des expressions") }
+                        }
                         if (variableNames.isNotEmpty()) {
+                            // Raccourcis : touche une variable pour l'insérer à la fin du champ.
                             Row(
                                 Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -346,7 +455,11 @@ private fun StepCard(
                                 variableNames.forEach { name ->
                                     AssistChip(
                                         onClick = {
-                                            val separator = if (spec.variableList && value.isNotBlank()) ", " else ""
+                                            val separator = when {
+                                                spec.variableList && value.isNotBlank() -> ", "
+                                                spec.expression && value.isNotBlank() && !value.endsWith(" ") -> " "
+                                                else -> ""
+                                            }
                                             onParam(spec.name, value + separator + "\$" + name)
                                         },
                                         label = { Text("\$$name") },
@@ -364,10 +477,19 @@ private fun StepCard(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    issues.forEach { ErrorText(it.message) }
+                    issues.forEach { IssueText(it) }
                 }
             }
         }
+    }
+
+    if (helpOpen) {
+        AlertDialog(
+            onDismissRequest = { helpOpen = false },
+            title = { Text("Expressions") },
+            text = { Text(ExpressionHelp.TEXT, modifier = Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall) },
+            confirmButton = { TextButton(onClick = { helpOpen = false }) { Text("Fermer") } },
+        )
     }
 }
 
