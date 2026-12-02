@@ -190,7 +190,7 @@ private fun WidgetEditor(
                     VariableField("Variable à analyser", widget.variable.orEmpty(), suggestions) { v -> onChange { it.copy(variable = v) } }
                 else -> Unit
             }
-            if (widget.type == WidgetType.DELTA || widget.type == WidgetType.INTERVALS) {
+            if (widget.type == WidgetType.DELTA || widget.type == WidgetType.INTERVALS || widget.type == WidgetType.VARIABLE) {
                 DropdownField(
                     label = "Graphique",
                     selectedId = widget.chart.name,

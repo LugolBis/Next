@@ -67,9 +67,11 @@ class DashboardEvaluator @Inject constructor(
             val title = widget.title.ifBlank { widget.variable ?: "Variable" }
             when {
                 v == null -> WidgetResult(widget.id, title, emptyList(), note = "Aucune valeur enregistrée pour « ${widget.variable.orEmpty()} ».")
-                v.kind == VariableKind.NUMBER && v.numeric != null -> WidgetResult(
-                    widget.id, title,
-                    numericMetrics(v.numeric, StatsFormatter::number) + Metric("Valeurs distinctes", v.distinctValues.toString()),
+                v.kind == VariableKind.NUMBER && v.series != null -> series(
+                    widget, title, v.series,
+                    note = null,
+                    fmt = StatsFormatter::number,
+                    extraMetrics = listOf(Metric("Valeurs distinctes", v.distinctValues.toString())),
                 )
                 v.kind == VariableKind.TIMESTAMP -> WidgetResult(
                     widget.id, title,
@@ -87,21 +89,28 @@ class DashboardEvaluator @Inject constructor(
         }
     }
 
-    private fun series(widget: Widget, title: String, series: SeriesStats, note: String?): WidgetResult {
+    private fun series(
+        widget: Widget,
+        title: String,
+        series: SeriesStats,
+        note: String?,
+        fmt: (Double) -> String = StatsFormatter::duration,
+        extraMetrics: List<Metric> = emptyList(),
+    ): WidgetResult {
         val summary = series.summary
-            ?: return WidgetResult(widget.id, title, listOf(Metric("Mesures", "0")), note = note ?: "Aucune donnée.")
+            ?: return WidgetResult(widget.id, title, listOf(Metric("Mesures", "0")) + extraMetrics, note = note ?: "Aucune donnée.")
         val chart = if (widget.chart == ChartKind.NONE || series.points.size < 2 && widget.chart == ChartKind.LINE) null
         else ChartData(
             kind = widget.chart,
             points = series.points.map { ChartPoint(StatsFormatter.instant(it.runTimestamp), it.value) },
             min = summary.min,
             max = summary.max,
-            minLabel = StatsFormatter.duration(summary.min),
-            maxLabel = StatsFormatter.duration(summary.max),
+            minLabel = fmt(summary.min),
+            maxLabel = fmt(summary.max),
             firstLabel = StatsFormatter.instant(series.points.first().runTimestamp),
             lastLabel = StatsFormatter.instant(series.points.last().runTimestamp),
         )
-        return WidgetResult(widget.id, title, numericMetrics(summary, StatsFormatter::duration), chart, note)
+        return WidgetResult(widget.id, title, numericMetrics(summary, fmt) + extraMetrics, chart, note)
     }
 
     private fun numericMetrics(s: NumericStats, fmt: (Double) -> String) = listOf(

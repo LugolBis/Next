@@ -55,11 +55,14 @@ data class VariableStats(
     val occurrences: Int,
     val kind: VariableKind,
     val distinctValues: Int,
-    /** Renseigné pour [VariableKind.NUMBER]. */
-    val numeric: NumericStats? = null,
     /** Renseignés pour [VariableKind.TIMESTAMP] (epoch millis UTC). */
     val earliest: Long? = null,
     val latest: Long? = null,
+    /**
+     * Renseigné pour [VariableKind.NUMBER] : série ordonnée dans le temps (un point par run
+     * dont la variable est un nombre valide, `runTimestamp` → valeur) + résumé statistique.
+     */
+    val series: SeriesStats? = null,
 )
 
 /** Résultat de `BiRepository.runStats`. */

@@ -58,10 +58,17 @@ object StatsCalculator {
                     earliest = instants.minOf { it!!.toEpochMilli() },
                     latest = instants.maxOf { it!!.toEpochMilli() },
                 )
-                numbers.all { it != null } -> VariableStats(
-                    name, values.size, VariableKind.NUMBER, values.distinct().size,
-                    numeric = numericStats(numbers.map { it!! }),
-                )
+                numbers.all { it != null } -> {
+                    val points = runs.mapNotNull { run ->
+                        val raw = run.variables[name] ?: return@mapNotNull null
+                        val value = raw.trim().toDoubleOrNull() ?: return@mapNotNull null
+                        SeriesPoint(run.timestamp, value)
+                    }
+                    VariableStats(
+                        name, values.size, VariableKind.NUMBER, values.distinct().size,
+                        series = SeriesStats(points, numericStats(points.map { it.value })),
+                    )
+                }
                 else -> VariableStats(name, values.size, VariableKind.TEXT, values.distinct().size)
             }
         }
