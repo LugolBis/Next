@@ -9,7 +9,9 @@ import com.next.app.core.service.NextService
  * Parcours de l'activity **dans l'ordre d'exécution** en suivant les règles de portée des variables :
  *
  *  - les variables globales sont visibles partout, blocs imbriqués compris ;
- *  - la sortie nommée d'une étape est visible par toutes les étapes suivantes, **à l'intérieur comme après un bloc** ;
+ *  - la sortie nommée d'une étape (`outputVariable`) et les variables qu'elle définit elle-même
+ *    (`NextService.definedVariables`, ex. la cible d'un `set`) sont visibles par toutes les étapes suivantes,
+ *    **à l'intérieur comme après un bloc** ;
  *  - un bloc peut déclarer des variables *locales* (`NextService.scopedVariables`, ex. l'index d'une boucle) : visibles
  *    seulement dans ses emplacements, retirées à la sortie (si elles n'existaient pas avant) ;
  *  - les emplacements d'un bloc sont parcourus dans l'ordre déclaré : « Arrêter quand » voit donc ce que « Répéter » définit.
@@ -55,6 +57,7 @@ object ScopeWalker {
                 defined -= introduced.toSet()
             }
 
+            service?.definedVariables(step)?.filter { VariableResolver.NAME_REGEX.matches(it) }?.let { defined += it }
             step.outputVariable?.takeIf { VariableResolver.NAME_REGEX.matches(it) }?.let { defined += it }
         }
     }

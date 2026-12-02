@@ -63,4 +63,49 @@ object SampleActivities {
             ),
         ),
     )
+
+    /**
+     * Démonstration de `set` et `match` : une boucle de 5 tours cumule un total (`set`) et classe chaque tour (`match`) :
+     * `==`, `in`, puis un case « pair » qui **continue** (break = false), enfin « Sinon » quand rien ne correspond.
+     */
+    fun matchDemo(): List<Activity> {
+        fun say(text: String) = ServiceCall(serviceId = "speaker", params = mapOf("text" to text))
+        fun case(operator: String, operands: String, text: String, breakAfter: Boolean = true) = ServiceCall(
+            serviceId = "case",
+            params = mapOf("operator" to operator, "operands" to operands, "breakAfter" to breakAfter.toString()),
+            slots = mapOf("body" to listOf(say(text))),
+        )
+        return listOf(
+            Activity(
+                id = "demo-match",
+                name = "Démo : set et match",
+                description = "Un total cumulé avec Set, et un Match qui classe chaque tour (if / else if / else).",
+                variables = listOf(Variable("TOTAL", "0")),
+                steps = listOf(
+                    ServiceCall(
+                        serviceId = "loop",
+                        params = mapOf("times" to "5", "indexVariable" to "I"),
+                        slots = mapOf(
+                            "body" to listOf(
+                                ServiceCall(serviceId = "set", params = mapOf("variable" to "TOTAL", "expression" to "\$TOTAL + \$I")),
+                                ServiceCall(
+                                    serviceId = "match",
+                                    params = mapOf("subject" to "\$I"),
+                                    slots = mapOf(
+                                        "cases" to listOf(
+                                            case("==", "1", "First"),
+                                            case("in", "2, 3", "Two or three"),
+                                            case("expression", "\$MATCH % 2 == 0", "Even number", breakAfter = false),
+                                        ),
+                                        "default" to listOf(say("Something else: \$MATCH")),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                    say("Total is \$TOTAL"),
+                ),
+            ),
+        )
+    }
 }

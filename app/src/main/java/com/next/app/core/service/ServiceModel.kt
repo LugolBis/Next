@@ -36,13 +36,34 @@ data class ParamSpec(
      * Le validateur analyse la syntaxe et vérifie que les variables citées existent.
      */
     val expression: Boolean = false,
-)
+    /**
+     * Vrai si le paramètre est une **liste d'expressions séparées par des virgules** (ex. `1, 10` ou `"a", "b"`) :
+     * mêmes règles que [expression] (jamais substituée, variables liées par le service), mais la virgule sépare les
+     * valeurs au lieu d'être une erreur. Le service lit la liste avec `ExpressionParser.parseList`.
+     */
+    val expressionList: Boolean = false,
+    /**
+     * Valeurs autorisées (non vide = liste déroulante dans l'éditeur). Contrôlé à l'exécution et, tant que la valeur
+     * ne contient pas de `$variable`, par la validation statique.
+     */
+    val choices: List<String> = emptyList(),
+) {
+    /** Vrai si l'engine transmet la valeur **telle quelle** (sans substitution `$VAR`) : le service la lit lui-même. */
+    val verbatim: Boolean get() = variableList || expression || expressionList
+}
 
 /**
  * Emplacement nommé où un service « bloc » (ex. `loop`) accueille des étapes imbriquées.
  * @property label libellé affiché dans l'éditeur au-dessus des étapes de cet emplacement.
+ * @property accepts identifiants des seuls services admis ici (ex. `match` n'admet que `case` dans « Cases ») ;
+ *   `null` = tout service [NextService.standalone].
  */
-data class SlotSpec(val name: String, val label: String, val description: String = "")
+data class SlotSpec(
+    val name: String,
+    val label: String,
+    val description: String = "",
+    val accepts: Set<String>? = null,
+)
 
 /** Résultat d'une vérification statique propre à un service ([NextService.validate]). */
 data class StepCheck(val message: String, val warning: Boolean = false)
@@ -63,6 +84,16 @@ interface BlockRunner {
      * Si une étape imbriquée échoue, son erreur est **relancée** : laissez-la se propager pour arrêter l'activity.
      */
     suspend fun runSlot(slot: String): String?
+
+    /** Nombre d'étapes **directement** contenues dans [slot]. */
+    fun stepCount(slot: String): Int
+
+    /**
+     * Exécute **une seule** étape (rang [index], à partir de 0) de [slot] et renvoie sa sortie. Pour un bloc qui pilote
+     * lui-même ses enfants au lieu de les enchaîner (ex. `match` : il s'arrête au premier `case` qui dit « break »).
+     * Une erreur de l'étape est relancée, comme pour [runSlot].
+     */
+    suspend fun runStep(slot: String, index: Int): String?
 
     /** Valeur *courante* d'une variable (contrairement à [ExecutionContext.variables], figé à l'appel). */
     fun variable(name: String): String?
@@ -122,7 +153,13 @@ class ServiceParams(private val values: Map<String, String>) {
 
 /** Résultat d'un appel de service. */
 sealed interface ServiceResult {
-    /** [output] est optionnel ; s'il est non nul et que l'étape déclare `outputVariable`, il est stocké. */
-    data class Success(val output: String? = null) : ServiceResult
+    /**
+     * [output] est optionnel ; s'il est non nul et que l'étape déclare `outputVariable`, il est stocké.
+     *
+     * [variables] : variables globales à définir (ou écraser) **uniquement si l'étape réussit** (service `set`). L'engine
+     * les applique en une fois : une étape qui échoue ne modifie jamais rien. Un service qui en renvoie doit aussi les
+     * déclarer à l'avance dans [NextService.definedVariables] (validation statique, suggestions de l'éditeur).
+     */
+    data class Success(val output: String? = null, val variables: Map<String, String> = emptyMap()) : ServiceResult
     data class Failure(val error: NextException) : ServiceResult
 }

@@ -35,9 +35,25 @@ object ExpressionParser {
         return Parser(tokenize(text)).parseAll()
     }
 
+    /**
+     * Liste d'**une ou plusieurs expressions séparées par des virgules** : `5` · `1, 10` · `"a", "b"` · `$X + 1, $Y`.
+     * Les virgules à l'intérieur de parenthèses (`max(1, 2), 3`) ou de textes (`"a,b"`) ne séparent rien.
+     */
+    fun parseList(text: String): List<Expr> {
+        if (text.isBlank()) throw ExpressionSyntaxException("Expression vide", 0)
+        return Parser(tokenize(text)).parseAllList()
+    }
+
     /** Message d'erreur de syntaxe, ou `null` si [text] est une expression valide. */
     fun check(text: String): String? = try {
         parse(text); null
+    } catch (e: ExpressionSyntaxException) {
+        e.message
+    }
+
+    /** Comme [check], pour une liste d'expressions séparées par des virgules ([parseList]). */
+    fun checkList(text: String): String? = try {
+        parseList(text); null
     } catch (e: ExpressionSyntaxException) {
         e.message
     }
@@ -149,6 +165,13 @@ object ExpressionParser {
             val e = or()
             if (cur.type != T.EOF) throw ExpressionSyntaxException("Élément inattendu « ${cur.text} »", cur.pos)
             return e
+        }
+
+        fun parseAllList(): List<Expr> {
+            val out = mutableListOf(or())
+            while (cur.type == T.COMMA) { p++; out += or() }
+            if (cur.type != T.EOF) throw ExpressionSyntaxException("Élément inattendu « ${cur.text} »", cur.pos)
+            return out
         }
 
         private fun isOp(vararg ops: String) = cur.type == T.OP && cur.text in ops

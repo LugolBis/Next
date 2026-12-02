@@ -90,6 +90,7 @@ class ActivityEngine @Inject constructor(
             val block = BlockRunnerImpl(step)
             return when (val result = executeStep(step, block)) {
                 is ServiceResult.Success -> {
+                    variables.putAll(result.variables) // service `set` : appliqué seulement ici, donc jamais à moitié
                     val target = step.outputVariable?.takeIf { it.isNotBlank() }
                     if (target != null && result.output != null) variables[target] = result.output
                     emit(ExecutionEvent.StepSucceeded(step.id, result.output))
@@ -138,10 +139,13 @@ class ActivityEngine @Inject constructor(
                     if (spec.required) throw InvalidParameterException(spec.name, "valeur obligatoire manquante")
                     continue
                 }
-                // Listes de noms et expressions : transmises telles quelles (le service lit le contexte).
-                val value = if (spec.variableList || spec.expression) raw else VariableResolver.resolve(raw, variables)
+                // Listes de noms et (listes d')expressions : transmises telles quelles (le service lit le contexte).
+                val value = if (spec.verbatim) raw else VariableResolver.resolve(raw, variables)
                 if (!spec.type.accepts(value)) {
                     throw InvalidParameterException(spec.name, "« $value » n'est pas de type ${spec.type.label}")
+                }
+                if (spec.choices.isNotEmpty() && value !in spec.choices) {
+                    throw InvalidParameterException(spec.name, "« $value » n'est pas une valeur autorisée (${spec.choices.joinToString(" · ")})")
                 }
                 resolved[spec.name] = value
             }
@@ -155,14 +159,24 @@ class ActivityEngine @Inject constructor(
 
             override fun hasSteps(slot: String): Boolean = step.slots[slot].orEmpty().isNotEmpty()
 
-            override suspend fun runSlot(slot: String): String? =
-                when (val outcome = runSteps(step.slots[slot].orEmpty())) {
-                    is Outcome.Completed -> outcome.lastOutput
-                    is Outcome.Failed -> {
-                        childError = outcome.error
-                        throw outcome.error
-                    }
+            override suspend fun runSlot(slot: String): String? = unwrap(runSteps(step.slots[slot].orEmpty()))
+
+            override fun stepCount(slot: String): Int = step.slots[slot].orEmpty().size
+
+            override suspend fun runStep(slot: String, index: Int): String? {
+                val child = step.slots[slot].orEmpty().getOrNull(index)
+                    ?: throw IndexOutOfBoundsException("Pas d'étape n°$index dans l'emplacement « $slot ».")
+                return unwrap(runSteps(listOf(child)))
+            }
+
+            /** Sortie d'une exécution imbriquée ; son erreur est relancée (la même instance, pour l'échec « en cascade »). */
+            private fun unwrap(outcome: Outcome): String? = when (outcome) {
+                is Outcome.Completed -> outcome.lastOutput
+                is Outcome.Failed -> {
+                    childError = outcome.error
+                    throw outcome.error
                 }
+            }
 
             override fun variable(name: String): String? = variables[name]
 

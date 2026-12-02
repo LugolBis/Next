@@ -126,20 +126,28 @@ object StepTree {
         return out
     }
 
-    /** Emplacements où l'étape [movedId] peut être déplacée (hors elle-même, ses descendants et sa position actuelle). */
+    /**
+     * Emplacements où l'étape [movedId] peut être déplacée (hors elle-même, ses descendants et sa position actuelle).
+     * Un emplacement qui n'admet que certains services ([SlotSpec.accepts]) n'est proposé qu'à eux ; un service qui n'est
+     * pas [isStandalone] (ex. `case`) n'est proposé que là où il est admis explicitement (jamais à la racine).
+     */
     fun moveTargets(
         steps: List<ServiceCall>,
         movedId: String,
         slotsOf: (String) -> List<SlotSpec>,
-        nameOf: (String) -> String,
+        isStandalone: (String) -> Boolean = { true },
+        nameOf: (String) -> String, // en dernier : les appels existants passent une lambda finale
     ): List<MoveTarget> {
         val moved = find(steps, movedId) ?: return emptyList()
         val rows = flatten(steps, slotsOf).filterIsInstance<StepRow>()
         val current = rows.firstOrNull { it.step.id == movedId }
-        val targets = mutableListOf(MoveTarget(null, null, "Racine de l'activity"))
+        val targets = mutableListOf<MoveTarget>()
+        if (isStandalone(moved.serviceId)) targets += MoveTarget(null, null, "Racine de l'activity")
         rows.filter { !containsId(moved, it.step.id) }.forEach { row ->
             slotsOf(row.step.serviceId).forEach { spec ->
-                targets += MoveTarget(row.step.id, spec.name, "Étape ${row.number} (${nameOf(row.step.serviceId)}) › ${spec.label}")
+                if (spec.accepts?.contains(moved.serviceId) ?: isStandalone(moved.serviceId)) {
+                    targets += MoveTarget(row.step.id, spec.name, "Étape ${row.number} (${nameOf(row.step.serviceId)}) › ${spec.label}")
+                }
             }
         }
         return targets.filterNot { it.parentId == current?.parentId && it.slot == current?.slot }

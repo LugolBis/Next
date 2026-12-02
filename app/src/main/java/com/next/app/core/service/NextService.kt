@@ -37,6 +37,13 @@ interface NextService {
      */
     val slots: List<SlotSpec> get() = emptyList()
 
+    /**
+     * Vrai (défaut) si le service peut être ajouté seul, n'importe où. Faux pour un service « enfant » (ex. `case`) qui
+     * n'a de sens que dans un emplacement qui l'admet explicitement ([SlotSpec.accepts]) : l'éditeur ne le propose alors
+     * pas dans les listes générales de services.
+     */
+    val standalone: Boolean get() = true
+
     /** Vérifications statiques propres au service sur l'étape [call] (avant sauvegarde/exécution). */
     fun validate(call: ServiceCall): List<StepCheck> = emptyList()
 
@@ -45,6 +52,12 @@ interface NextService {
      * visibles dans les étapes imbriquées, retirées (ou restaurées) à la sortie.
      */
     fun scopedVariables(call: ServiceCall): Set<String> = emptySet()
+
+    /**
+     * Variables **globales** que l'étape [call] définit en plus de son `outputVariable` (ex. la cible du service `set`) :
+     * visibles des étapes suivantes. Doit correspondre aux [ServiceResult.Success.variables] renvoyées à l'exécution.
+     */
+    fun definedVariables(call: ServiceCall): Set<String> = emptySet()
 
     /**
      * Exécute le service. Fonction `suspend` : doit être **annulable** (respecter la coopération

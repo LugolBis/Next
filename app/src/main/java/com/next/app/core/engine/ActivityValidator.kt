@@ -53,10 +53,21 @@ object ActivityValidator {
                         error("Expression invalide (${spec.name}) : ${e.message}")
                         emptySet()
                     }
+                    spec.expressionList -> try {
+                        ExpressionParser.parseList(raw).flatMapTo(LinkedHashSet()) { ExpressionParser.variables(it) }
+                    } catch (e: ExpressionSyntaxException) {
+                        error("Expression invalide (${spec.name}) : ${e.message}")
+                        emptySet()
+                    }
                     spec.variableList -> VariableNameList.parse(raw).toSet()
                     else -> VariableResolver.referencedVariables(raw)
                 }
                 referenced.filterNot { it in visible }.forEach { error("Variable non définie : \$$it (paramètre ${spec.name}).") }
+
+                // Valeur parmi une liste : contrôlée ici seulement si elle est littérale (sans `$variable` à résoudre).
+                if (spec.choices.isNotEmpty() && VariableResolver.referencedVariables(raw).isEmpty() && raw !in spec.choices) {
+                    error("Valeur invalide pour ${spec.name} : « $raw » (attendu : ${spec.choices.joinToString(" · ")}).")
+                }
             }
 
             step.outputVariable?.takeIf { it.isNotBlank() }?.let { output ->
