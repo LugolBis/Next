@@ -49,3 +49,40 @@ fun loopStep(
 
 fun conditionStep(expression: String, out: String? = null, failIfFalse: Boolean = false) =
     step("condition", out, mapOf("expression" to expression) + if (failIfFalse) mapOf("failIfFalse" to "true") else emptyMap())
+
+/** Un `set` : `variable` = `expression` (la sortie peut aussi être rangée dans [out]). */
+fun setStep(variable: String, expression: String, out: String? = null) =
+    step("set", out, mapOf("variable" to variable, "expression" to expression))
+
+/**
+ * Un `case` d'un `match`. [operator] vaut `==` par défaut ; [breakAfter] vrai par défaut (comme le service) ;
+ * [body] est l'emplacement « Alors ».
+ */
+fun caseStep(
+    operator: String? = null,
+    operands: String? = null,
+    body: List<ServiceCall> = emptyList(),
+    breakAfter: Boolean? = null,
+    negate: Boolean = false,
+    out: String? = null,
+): ServiceCall {
+    val params = mutableMapOf<String, String>()
+    operator?.let { params["operator"] = it }
+    operands?.let { params["operands"] = it }
+    breakAfter?.let { params["breakAfter"] = it.toString() }
+    if (negate) params["negate"] = "true"
+    return step("case", out, params, if (body.isEmpty()) emptyMap() else mapOf("body" to body))
+}
+
+/** Un `match` : [subject] (expression), étapes de « Cases » et de « Sinon ». */
+fun matchStep(
+    subject: String? = null,
+    cases: List<ServiceCall> = emptyList(),
+    default: List<ServiceCall> = emptyList(),
+    out: String? = null,
+): ServiceCall {
+    val slots = mutableMapOf<String, List<ServiceCall>>()
+    if (cases.isNotEmpty()) slots["cases"] = cases
+    if (default.isNotEmpty()) slots["default"] = default
+    return step("match", out, if (subject != null) mapOf("subject" to subject) else emptyMap(), slots)
+}
