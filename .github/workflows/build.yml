@@ -31,6 +31,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Générer la documentation
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          if [ ! -f doc/main.py ]; then
+            echo "::error::doc/main.py introuvable."
+            exit 1
+          fi
+          python3 doc/main.py \
+            --src ./app/src/main/java/com/next/app/ \
+            --src ./app/src/main/java/com/next/app/services \
+            --out ./doc/skill.md \
+            --json ./doc/services.json
+
+      - name: Commit de la documentation mise à jour
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          if [ -z "$(git status --porcelain doc/)" ]; then
+            echo "Documentation déjà à jour : rien à committer."
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add doc/
+          git commit -m "docs: Update the generated skill & JSON [skip ci]"
+          git push
+
       # Garde-fou persistance : une migration Room destructive effacerait les runs des utilisateurs.
       - name: Interdire fallbackToDestructiveMigration
         run: |
