@@ -62,7 +62,7 @@ class StatsCalculatorTest {
             mapOf("SCORE" to VariableKind.NUMBER, "T0" to VariableKind.TIMESTAMP, "T_DETECT" to VariableKind.TIMESTAMP, "WHO" to VariableKind.TEXT),
             kinds,
         )
-        assertEquals(20.0, StatsCalculator.compute("act", runs).variables.first { it.name == "SCORE" }.numeric!!.avg, 0.0)
+        assertEquals(20.0, StatsCalculator.compute("act", runs).variables.first { it.name == "SCORE" }.series!!.avg, 0.0)
     }
 
     @Test fun `mediane d'un nombre pair de valeurs`() =
