@@ -1,0 +1,396 @@
+[
+  [
+    {
+      "id": "bi",
+      "class_name": "BiService",
+      "display_name": "BI",
+      "description": "Enregistre dans la base locale les variables choisies pour ce run (statistiques : DashBoards).",
+      "kdoc": "Service `bi` : persiste dans SQLite (table `runs`) les variables choisies pour le run courant.\n\nLe paramètre `variables_a_stocker` contient des **noms** de variables (`[\"$T0\", \"$T_DETECT\"]` ou\n`T0, T_DETECT`) : l'engine ne les substitue pas (`variableList = true`) ; le service lit leurs valeurs\ndans le contexte d'exécution. La clé du run est `(id de l'activity, instant de démarrage du run)` ;\nplusieurs étapes `bi` dans une même exécution fusionnent leurs variables dans la même ligne.\n\nSortie : l'instant de démarrage du run (epoch millis), clé de la ligne enregistrée.",
+      "parameters": [
+        {
+          "name": "variables_a_stocker",
+          "type": "STRING",
+          "required": true,
+          "default": null,
+          "description": "Noms des variables à stocker : [\"$T0\", \"$T_DETECT\"] ou T0, T_DETECT",
+          "variable_list": true,
+          "expression": false
+        }
+      ],
+      "required_permissions": [],
+      "requires_foreground": false,
+      "slots": [],
+      "has_output": true
+    },
+    {
+      "id": "case",
+      "class_name": "CaseService",
+      "display_name": "Case",
+      "description": "Une branche d'un Match : un test sur la valeur comparée et le bloc à exécuter s'il réussit.",
+      "kdoc": "Service `case` : **une branche** d'un [MatchService]. Il n'existe que dans l'emplacement « Cases » d'un `match`\n(l'éditeur ne le propose pas ailleurs) ; c'est une étape à part entière pour que chaque case ait ses propres\nparamètres, son bloc, et puisse être réordonné, replié ou déplacé comme n'importe quelle étape.\n\nParamètres :\n - `operator` : comment comparer la valeur du `match` (voir [MatchOperator]) ;\n - `operands` : valeur(s) de comparaison, **expressions** séparées par des virgules : `5` · `1, 10` · `\"a\", \"b\"` ·\n   `$LIMITE` · `$LIMITE * 2` ; une seule pour `==`, deux pour `between`, autant qu'on veut pour `in`, aucune pour `isEmpty` ;\n - `negate` : inverse le résultat du test (ex. `in` + `negate` = « n'est aucune de ces valeurs ») ;\n - `breakAfter` : `true` (défaut) s'arrête après ce case, `false` continue d'évaluer les suivants.\n\nSortie (lue par le `match`, affichée dans l'écran d'exécution) : [SKIPPED] (test faux, rien exécuté), [MATCHED]\n(bloc exécuté, on continue) ou [BREAK] (bloc exécuté, on s'arrête).",
+      "parameters": [
+        {
+          "name": "operator",
+          "type": "STRING",
+          "required": false,
+          "default": "case",
+          "description": "== != < <= > >=  ·  between (a, b)  ·  in (a, b, c…)  ·  contains  ·  startsWith  ·  endsWith  ·  matches (regex)  ·  isEmpty  ·  expression (test libre)",
+          "variable_list": false,
+          "expression": false
+        },
+        {
+          "name": "operands",
+          "type": "STRING",
+          "required": false,
+          "default": null,
+          "description": "Valeur(s) de comparaison, séparées par des virgules. Ex. 5  ·  1, 10  ·  \"a\", \"b\"  ·  $LIMITE  ·  $A > 3 && $B < 2 (avec « expression »)",
+          "variable_list": false,
+          "expression": false
+        },
+        {
+          "name": "negate",
+          "type": "BOOLEAN",
+          "required": false,
+          "default": "false",
+          "description": "Inverser le test (NOT)",
+          "variable_list": false,
+          "expression": false
+        },
+        {
+          "name": "breakAfter",
+          "type": "BOOLEAN",
+          "required": false,
+          "default": "true",
+          "description": "true : s'arrêter après ce case (else if) · false : continuer d'évaluer les cases suivants",
+          "variable_list": false,
+          "expression": false
+        }
+      ],
+      "required_permissions": [],
+      "requires_foreground": false,
+      "slots": [
+        {
+          "name": "body",
+          "label": "Alors",
+          "description": "Étapes exécutées si le test réussit."
+        }
+      ],
+      "has_output": true
+    },
+    {
+      "id": "clock",
+      "class_name": "ClockService",
+      "display_name": "Clock",
+      "description": "\"Renvoie l'heure courante (Europe/Paris par défaut)",
+      "kdoc": "Service `clock` : renvoie l'instant courant en **output**. Nommez la variable de sortie de l'étape\n(ex. `T0`) pour la réutiliser ensuite (`$T0`, service `bi`, dashboards…).\n\nParamètres : `format` (`ISO` par défaut ou `EPOCH_MILLIS`) et `zone` (`Europe/Paris` par défaut, `UTC`…).",
+      "parameters": [],
+      "required_permissions": [],
+      "requires_foreground": false,
+      "slots": [],
+      "has_output": true
+    },
+    {
+      "id": "condition",
+      "class_name": "ConditionService",
+      "display_name": "Condition",
+      "description": "Évalue une expression (comparaisons, calculs, casts) et renvoie true ou false.",
+      "kdoc": "Service `condition` : évalue une expression booléenne et renvoie `true` ou `false` en sortie.\nTypiquement placé dans l'emplacement « Arrêter quand » d'un `loop`, mais utilisable partout\n(sortie nommée → `$OK`, `failIfFalse` pour interrompre l'activity).\n\nL'expression n'est **jamais substituée textuellement** : les `$NOM` sont liés aux variables au moment de\nl'évaluation, avec leur type (nombre, booléen, texte). Casts, arithmétique, comparaisons, fonctions : voir\n`core/expr/ExpressionHelp.kt`. Exemples : `$I >= 5`, `time($T1) - time($T0) < 1000`, `now() - time($T0) > seconds(10)`.",
+      "parameters": [
+        {
+          "name": "expression",
+          "type": "STRING",
+          "required": true,
+          "default": null,
+          "description": "Expression booléenne. Ex. $I >= 5  ·  $NOM == \"Alice\"  ·  time($T1) - time($T0) < 1000",
+          "variable_list": false,
+          "expression": true
+        },
+        {
+          "name": "failIfFalse",
+          "type": "BOOLEAN",
+          "required": false,
+          "default": "false",
+          "description": "Interrompre l'activity si la condition est fausse",
+          "variable_list": false,
+          "expression": false
+        }
+      ],
+      "required_permissions": [],
+      "requires_foreground": false,
+      "slots": [],
+      "has_output": true
+    },
+    {
+      "id": "dashboard",
+      "class_name": "DashBoardService",
+      "display_name": "DashBoard",
+      "description": "Évalue un DashBoard et renvoie son résumé texte (à stocker dans une variable).",
+      "kdoc": "Service `dashboard` : évalue un DashBoard enregistré (via l'API BI) et renvoie son **résumé texte**\nen output (ex. « Temps de réaction: Mesures 12, Moyenne 842 ms, … »), réutilisable par exemple par un\nservice `speaker` (`$SUMMARY`). L'affichage graphique est l'écran « Previous » de l'application.",
+      "parameters": [
+        {
+          "name": "dashboard",
+          "type": "STRING",
+          "required": true,
+          "default": null,
+          "description": "Nom (ou identifiant) du DashBoard à évaluer",
+          "variable_list": false,
+          "expression": false
+        }
+      ],
+      "required_permissions": [],
+      "requires_foreground": false,
+      "slots": [],
+      "has_output": true
+    },
+    {
+      "id": "listener",
+      "class_name": "Detection",
+      "display_name": "Listener",
+      "description": "Écoute le micro jusqu'à entendre un mot-clé (« next ») et renvoie l'heure de détection (ex. T_DETECT).",
+      "kdoc": "",
+      "parameters": [
+        {
+          "name": "keyword",
+          "type": "STRING",
+          "required": false,
+          "default": "next",
+          "description": "Mot à détecter",
+          "variable_list": false,
+          "expression": false
+        },
+        {
+          "name": "language",
+          "type": "STRING",
+          "required": false,
+          "default": "en-US",
+          "description": "Langue de reconnaissance (ex. en-US, fr-FR)",
+          "variable_list": false,
+          "expression": false
+        },
+        {
+          "name": "timeoutSeconds",
+          "type": "INT",
+          "required": false,
+          "default": "0",
+          "description": "Abandon après N secondes (0 = attendre indéfiniment)",
+          "variable_list": false,
+          "expression": false
+        },
+        {
+          "name": "preferOffline",
+          "type": "BOOLEAN",
+          "required": false,
+          "default": "false",
+          "description": "Préférer la reconnaissance hors-ligne si disponible",
+          "variable_list": false,
+          "expression": false
+        }
+      ],
+      "required_permissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
+      "requires_foreground": true,
+      "slots": [],
+      "has_output": true
+    },
+    {
+      "id": "loop",
+      "class_name": "LoopService",
+      "display_name": "Loop",
+      "description": "Répète des étapes N fois et/ou jusqu'à ce qu'une condition soit vraie.",
+      "kdoc": "Service `loop` : répète les étapes de l'emplacement **« Répéter »**. Les boucles peuvent s'imbriquer.\n\nArrêt de la boucle (le premier qui survient) :\n - `times` : nombre d'itérations ;\n - l'emplacement **« Arrêter quand »** : on y place une étape (typiquement `condition`) ; la **sortie de la dernière\n   étape** doit valoir `true` pour arrêter. Évalué **après** chaque itération (do-while) ou **avant** (`checkFirst`) ;\n - `maxIterations` : garde-fou, **uniquement sans `times`** — atteint, la boucle échoue (elle ne s'arrête pas en silence).\n\nVariables : tout ce qui est visible avant la boucle l'est dedans ; ce que les étapes y définissent (leur variable de\nsortie) reste visible **après**. Seule exception, `indexVariable` : numéro d'itération (1, 2, …) **local à la boucle**,\nqui masque puis restaure une variable de même nom (des boucles imbriquées peuvent donc réutiliser `I` sans conflit).\n\nSortie : le nombre d'itérations effectuées.\n\nUne pause de 1 ms sépare les itérations : l'exécution se fait sur le thread principal, une boucle sans aucune\nattente (ex. une simple condition) le figerait.",
+      "parameters": [
+        {
+          "name": "times",
+          "type": "INT",
+          "required": false,
+          "default": null,
+          "description": "Nombre d'itérations (vide : jusqu'à la condition d'arrêt)",
+          "variable_list": false,
+          "expression": false
+        },
+        {
+          "name": "indexVariable",
+          "type": "STRING",
+          "required": false,
+          "default": null,
+          "description": "Variable recevant le n° d'itération (1, 2…), locale à la boucle. Ex. I",
+          "variable_list": false,
+          "expression": false
+        },
+        {
+          "name": "checkFirst",
+          "type": "BOOLEAN",
+          "required": false,
+          "default": "false",
+          "description": "Évaluer la condition d'arrêt avant chaque itération (while) au lieu d'après (do-while)",
+          "variable_list": false,
+          "expression": false
+        },
+        {
+          "name": "maxIterations",
+          "type": "INT",
+          "required": false,
+          "default": "1000",
+          "description": "Garde-fou sans « times » : au-delà, la boucle échoue",
+          "variable_list": false,
+          "expression": false
+        }
+      ],
+      "required_permissions": [],
+      "requires_foreground": false,
+      "slots": [
+        {
+          "name": "body",
+          "label": "Répéter",
+          "description": "Étapes exécutées à chaque itération."
+        },
+        {
+          "name": "stopWhen",
+          "label": "Arrêter quand",
+          "description": "Étapes évaluées pour décider d'arrêter ; la sortie de la dernière (ex. Condition) doit valoir true."
+        }
+      ],
+      "has_output": true
+    },
+    {
+      "id": "match",
+      "class_name": "MatchService",
+      "display_name": "Match",
+      "description": "Compare une valeur à une suite de cases (égal, intervalle, liste, texte, regex, expression…) : if / else if / else.",
+      "kdoc": "Service `match` : le `case … esac` de Next, utilisable à la place d'un `if / else if / else`.\n\nLe bloc évalue **une fois** son `subject` (une variable ou une expression : `$ETAT`, `lower($REPONSE)`, `$A + $B`),\npuis parcourt **dans l'ordre** les étapes `case` de l'emplacement « Cases ». Chaque [CaseService] teste la valeur avec\nl'opérateur de son choix (voir [MatchOperator] : `==`, `between`, `in`, `contains`, `matches`, expression libre…) et, si\nle test réussit, exécute son propre bloc « Alors ».\n\n**Break ou suite — par case.** Le paramètre `breakAfter` du `case` décide de ce qui suit l'exécution de son bloc :\n - `true` (défaut) : on **s'arrête** (c'est le `;;` de Bash, le « else if ») ;\n - `false` : on **continue d'évaluer** les `case` suivants, qui s'exécutent s'ils correspondent aussi (le `;;&` de Bash).\nUn `case` dont le test échoue n'exécute rien et ne coupe jamais la suite.\n\n**Sinon.** L'emplacement « Sinon » est exécuté si **aucun** case n'a correspondu (le « else »).\n\nVariable locale : `$MATCH` contient la valeur comparée, visible dans tous les emplacements (cases, corps, sinon) ;\nelle masque puis restaure une variable globale homonyme, comme l'index d'une boucle (les `match` s'imbriquent donc).\n\nSortie : les numéros (à partir de 1) des cases exécutés, séparés par des virgules (`2`, `1,3`), `default` si « Sinon »\na été exécuté, `none` si rien ne s'est exécuté.",
+      "parameters": [
+        {
+          "name": "subject",
+          "type": "STRING",
+          "required": false,
+          "default": null,
+          "description": "Valeur à comparer, évaluée une fois (variable ou expression). Ex. $ETAT  ·  lower($REPONSE). Inutile si les cases utilisent « expression ». Disponible ensuite dans $$SUBJECT_VARIABLE.",
+          "variable_list": false,
+          "expression": true
+        }
+      ],
+      "required_permissions": [],
+      "requires_foreground": false,
+      "slots": [
+        {
+          "name": "cases",
+          "label": "Cases",
+          "description": "Évalués dans l'ordre. « break » (défaut) arrête au premier qui correspond ; sinon la suite est évaluée aussi."
+        },
+        {
+          "name": "default",
+          "label": "Sinon",
+          "description": "Exécuté si aucun case ne correspond."
+        }
+      ],
+      "has_output": true
+    },
+    {
+      "id": "set",
+      "class_name": "SetService",
+      "display_name": "Set",
+      "description": "Calcule une expression (calculs, texte, casts, dates) et la stocke dans une variable globale.",
+      "kdoc": "Service `set` : calcule une **expression** et range le résultat dans une **variable globale** (créée si elle n'existe\npas, écrasée sinon). C'est le même langage que le service `condition` (voir `core/expr/ExpressionHelp.kt`), mais le\nrésultat n'est pas forcément un booléen : nombre, texte, vrai/faux ou date.\n\nExemples (`variable` = `expression`) :\n - `N` = `$N + 1` (compteur) ; `TOTAL` = `$TOTAL + (time($T1) - time($T0))` (cumul de durées) ;\n - `NOM` = `upper(trim($NOM))` ; `ANSWER` = `$SCORE >= 10 && $TRIES < 3` (booléen) ;\n - `LIMITE` = `now() + seconds(30)` (date).\n\nL'expression n'est **jamais substituée textuellement** : les `$NOM` sont liés aux variables avec leur type (comme dans\n`condition`). La variable n'est écrite que si l'évaluation réussit en entier : une erreur ne la modifie pas.\n\nPlusieurs opérations → plusieurs étapes `set`, exécutées dans l'ordre (la 2e voit le résultat de la 1re).\n\nSortie : la valeur calculée (donc aussi utilisable via « Stocker la sortie dans la variable »).",
+      "parameters": [
+        {
+          "name": "variable",
+          "type": "STRING",
+          "required": true,
+          "default": null,
+          "description": "Nom de la variable à définir ou écraser, sans « $ ». Ex. TOTAL",
+          "variable_list": false,
+          "expression": false
+        },
+        {
+          "name": "expression",
+          "type": "STRING",
+          "required": true,
+          "default": null,
+          "description": "Valeur calculée. Ex. $N + 1  ·  upper($NOM)  ·  time($T1) - time($T0)  ·  \"Bonjour \" + $NOM",
+          "variable_list": false,
+          "expression": true
+        }
+      ],
+      "required_permissions": [],
+      "requires_foreground": false,
+      "slots": [],
+      "has_output": true
+    },
+    {
+      "id": "speaker",
+      "class_name": "SpeakerService",
+      "display_name": "Speaker",
+      "description": "Lit un texte à voix haute (synthèse vocale anglaise).",
+      "kdoc": "Service `speaker` : lit un texte **en anglais** avec le moteur `TextToSpeech` d'Android\n(voix de synthèse « Google Traduction »). Suspend jusqu'à la fin de la lecture.\n\nLe moteur TTS est créé paresseusement au premier appel (initialisation asynchrone attendue\nproprement → plus d'erreur « TTS non initialisé ») puis libéré via [release].",
+      "parameters": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "required": true,
+          "default": null,
+          "description": "Texte à lire ; peut contenir $VARIABLE",
+          "variable_list": false,
+          "expression": false
+        },
+        {
+          "name": "speechRate",
+          "type": "DECIMAL",
+          "required": false,
+          "default": "1.0",
+          "description": "Vitesse de lecture (1.0 = normale)",
+          "variable_list": false,
+          "expression": false
+        }
+      ],
+      "required_permissions": [],
+      "requires_foreground": false,
+      "slots": [],
+      "has_output": false
+    },
+    {
+      "id": "vibrate",
+      "class_name": "VibrateService",
+      "display_name": "Vibrate",
+      "description": "Fait vibrer le smartphone pendant le nombre de secondes choisi.",
+      "kdoc": "",
+      "parameters": [
+        {
+          "name": "seconds",
+          "type": "DECIMAL",
+          "required": false,
+          "default": "1",
+          "description": "Durée en secondes (decimales authorisées, e.g. 0.5) max 60.",
+          "variable_list": false,
+          "expression": false
+        }
+      ],
+      "required_permissions": [],
+      "requires_foreground": false,
+      "slots": [],
+      "has_output": true
+    },
+    {
+      "id": "wait",
+      "class_name": "WaitService",
+      "display_name": "Wait",
+      "description": "Attend un nombre de secondes.",
+      "kdoc": "Service `wait` : fait une pause. Sert aussi d'exemple minimal d'extension (voir README).",
+      "parameters": [
+        {
+          "name": "seconds",
+          "type": "DECIMAL",
+          "required": true,
+          "default": null,
+          "description": "Durée de la pause en secondes",
+          "variable_list": false,
+          "expression": false
+        }
+      ],
+      "required_permissions": [],
+      "requires_foreground": false,
+      "slots": [],
+      "has_output": false
+    }
+  ]
+]
