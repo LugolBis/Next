@@ -14,7 +14,7 @@ data class ValidationIssue(val stepId: String?, val message: String, val warning
 /** Validation statique (avant sauvegarde / exécution), blocs imbriqués compris. Pure et testable. */
 object ActivityValidator {
     /** Niveaux d'imbrication maximum (au-delà, l'éditeur devient illisible). */
-    const val MAX_DEPTH = 5
+    const val MAX_DEPTH = 20
 
     fun validate(activity: Activity, registry: ServiceRegistry): List<ValidationIssue> {
         val issues = mutableListOf<ValidationIssue>()
