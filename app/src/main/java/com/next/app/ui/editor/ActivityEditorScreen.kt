@@ -79,6 +79,7 @@ import com.next.app.core.model.Variable
 import com.next.app.core.service.NextService
 import com.next.app.core.service.SlotSpec
 import com.next.app.ui.common.BlockRails
+import com.next.app.ui.common.DropdownField
 
 /**
  * Éditeur d'activity : infos, import JSON, variables globales, puis la séquence d'étapes présentée **en blocs**.
@@ -218,9 +219,14 @@ fun ActivityEditorScreen(
                         }
                         is SlotRow -> BlockRails(row.depth, Modifier.animateItem()) { SlotHeader(row.spec) }
                         is AddRow -> BlockRails(row.depth, Modifier.animateItem()) {
+                            val choices = viewModel.servicesFor(row.parentId, row.slot)
                             AddStepButton(
-                                services = viewModel.services,
-                                label = if (row.parentId == null) "Ajouter un service" else "Ajouter une étape ici",
+                                services = choices,
+                                label = when {
+                                    row.parentId == null -> "Ajouter un service"
+                                    choices.size == 1 -> "Ajouter : ${choices.single().displayName}"
+                                    else -> "Ajouter une étape ici"
+                                },
                                 onAdd = { serviceId -> viewModel.addStep(row.parentId, row.slot, serviceId) },
                             )
                         }
@@ -300,7 +306,7 @@ private fun SlotHeader(spec: SlotSpec) {
 private fun AddStepButton(services: List<NextService>, label: String, onAdd: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { expanded = true }) {
+        OutlinedButton(onClick = { if (services.size == 1) onAdd(services.single().id) else expanded = true }) {
             Icon(Icons.Default.Add, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text(label)
@@ -427,45 +433,68 @@ private fun StepCard(
 
             AnimatedVisibility(visible = !collapsed) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ServicePicker(selectedId = step.serviceId, services = services, onSelect = onChangeService)
+                    ServicePicker(
+                        selectedId = step.serviceId,
+                        services = services.filter { it.standalone || it.id == step.serviceId },
+                        onSelect = onChangeService,
+                    )
 
                     service?.parameters?.forEach { spec ->
                         val value = step.params[spec.name].orEmpty()
-                        // Erreur de syntaxe d'une expression : signalée en direct, pendant la saisie.
-                        val syntaxError = if (spec.expression && value.isNotBlank()) ExpressionParser.check(value) else null
-                        OutlinedTextField(
-                            value = value,
-                            onValueChange = { onParam(spec.name, it) },
-                            label = { Text(spec.name + (if (spec.required) " *" else "") + " (${spec.type.label})") },
-                            placeholder = { spec.defaultValue?.let { Text(it) } },
-                            isError = syntaxError != null,
-                            supportingText = {
-                                if (syntaxError != null) Text(syntaxError, color = colors.error)
-                                else if (spec.description.isNotBlank()) Text(spec.description)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (spec.expression) {
-                            TextButton(onClick = { helpOpen = true }) { Text("Aide : syntaxe des expressions") }
-                        }
-                        if (variableNames.isNotEmpty()) {
-                            // Raccourcis : touche une variable pour l'insérer à la fin du champ.
-                            Row(
-                                Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                variableNames.forEach { name ->
-                                    AssistChip(
-                                        onClick = {
-                                            val separator = when {
-                                                spec.variableList && value.isNotBlank() -> ", "
-                                                spec.expression && value.isNotBlank() && !value.endsWith(" ") -> " "
-                                                else -> ""
-                                            }
-                                            onParam(spec.name, value + separator + "\$" + name)
-                                        },
-                                        label = { Text("\$$name") },
-                                    )
+                        // Valeurs prédéfinies (ex. opérateur d'un Case) : liste déroulante plutôt que saisie libre.
+                        if (spec.choices.isNotEmpty()) {
+                            DropdownField(
+                                label = spec.name + (if (spec.required) " *" else ""),
+                                selectedId = value.ifBlank { spec.defaultValue },
+                                options = spec.choices.map { it to it },
+                                onSelect = { onParam(spec.name, it) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (spec.description.isNotBlank()) {
+                                Text(spec.description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
+                        } else {
+                            // Erreur de syntaxe d'une expression (ou d'une liste d'expressions) : signalée en direct, pendant la saisie.
+                            val syntaxError = when {
+                                value.isBlank() -> null
+                                spec.expression -> ExpressionParser.check(value)
+                                spec.expressionList -> ExpressionParser.checkList(value)
+                                else -> null
+                            }
+                            OutlinedTextField(
+                                value = value,
+                                onValueChange = { onParam(spec.name, it) },
+                                label = { Text(spec.name + (if (spec.required) " *" else "") + " (${spec.type.label})") },
+                                placeholder = { spec.defaultValue?.let { Text(it) } },
+                                isError = syntaxError != null,
+                                supportingText = {
+                                    if (syntaxError != null) Text(syntaxError, color = colors.error)
+                                    else if (spec.description.isNotBlank()) Text(spec.description)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (spec.expression || spec.expressionList) {
+                                TextButton(onClick = { helpOpen = true }) { Text("Aide : syntaxe des expressions") }
+                            }
+                            if (variableNames.isNotEmpty()) {
+                                // Raccourcis : touche une variable pour l'insérer à la fin du champ.
+                                Row(
+                                    Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    variableNames.forEach { name ->
+                                        AssistChip(
+                                            onClick = {
+                                                val separator = when {
+                                                    spec.variableList && value.isNotBlank() -> ", "
+                                                    (spec.expression || spec.expressionList) && value.isNotBlank() && !value.endsWith(" ") -> " "
+                                                    else -> ""
+                                                }
+                                                onParam(spec.name, value + separator + "\$" + name)
+                                            },
+                                            label = { Text("\$$name") },
+                                        )
+                                    }
                                 }
                             }
                         }

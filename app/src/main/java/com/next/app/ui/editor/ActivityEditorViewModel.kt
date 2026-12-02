@@ -78,7 +78,19 @@ class ActivityEditorViewModel @Inject constructor(
 
     fun moveTargets(stepId: String): List<MoveTarget> = StepTree.moveTargets(
         _state.value.draft.steps, stepId, ::slotsOf,
-    ) { id -> registry.find(id)?.displayName ?: id }
+        isStandalone = { id -> registry.find(id)?.standalone != false },
+        nameOf = { id -> registry.find(id)?.displayName ?: id },
+    )
+
+    /**
+     * Services proposables à la fin de l'emplacement [slot] du bloc [parentId] (`null` : la racine) : ceux que
+     * l'emplacement admet explicitement (ex. « Cases » d'un `match` : `case` seulement), sinon les services autonomes.
+     */
+    fun servicesFor(parentId: String?, slot: String?): List<NextService> {
+        val owner = parentId?.let { StepTree.find(_state.value.draft.steps, it) }
+        val accepted = owner?.let { slotsOf(it.serviceId).firstOrNull { spec -> spec.name == slot }?.accepts }
+        return if (accepted != null) services.filter { it.id in accepted } else services.filter { it.standalone }
+    }
 
     // --- Activity ---
     fun setName(value: String) = edit { it.copy(name = value) }
