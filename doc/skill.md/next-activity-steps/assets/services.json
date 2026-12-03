@@ -1,0 +1,287 @@
+[
+  {
+    "id": "bi",
+    "has_output": true,
+    "parameters": [
+      {
+        "name": "variables_a_stocker",
+        "type": "STRING",
+        "required": true,
+        "default": null,
+        "variable_list": true,
+        "expression": false
+      }
+    ],
+    "slots": []
+  },
+  {
+    "id": "case",
+    "has_output": true,
+    "parameters": [
+      {
+        "name": "operator",
+        "type": "STRING",
+        "required": false,
+        "default": "case",
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "operands",
+        "type": "STRING",
+        "required": false,
+        "default": null,
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "negate",
+        "type": "BOOLEAN",
+        "required": false,
+        "default": "false",
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "breakAfter",
+        "type": "BOOLEAN",
+        "required": false,
+        "default": "true",
+        "variable_list": false,
+        "expression": false
+      }
+    ],
+    "slots": [
+      {
+        "name": "body"
+      }
+    ]
+  },
+  {
+    "id": "clock",
+    "has_output": true,
+    "parameters": [],
+    "slots": []
+  },
+  {
+    "id": "condition",
+    "has_output": true,
+    "parameters": [
+      {
+        "name": "expression",
+        "type": "STRING",
+        "required": true,
+        "default": null,
+        "variable_list": false,
+        "expression": true
+      },
+      {
+        "name": "failIfFalse",
+        "type": "BOOLEAN",
+        "required": false,
+        "default": "false",
+        "variable_list": false,
+        "expression": false
+      }
+    ],
+    "slots": []
+  },
+  {
+    "id": "dashboard",
+    "has_output": true,
+    "parameters": [
+      {
+        "name": "dashboard",
+        "type": "STRING",
+        "required": true,
+        "default": null,
+        "variable_list": false,
+        "expression": false
+      }
+    ],
+    "slots": []
+  },
+  {
+    "id": "listener",
+    "has_output": true,
+    "parameters": [
+      {
+        "name": "keyword",
+        "type": "STRING",
+        "required": false,
+        "default": "next",
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "language",
+        "type": "STRING",
+        "required": false,
+        "default": "en-US",
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "timeoutSeconds",
+        "type": "INT",
+        "required": false,
+        "default": "0",
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "preferOffline",
+        "type": "BOOLEAN",
+        "required": false,
+        "default": "false",
+        "variable_list": false,
+        "expression": false
+      }
+    ],
+    "slots": []
+  },
+  {
+    "id": "loop",
+    "has_output": true,
+    "parameters": [
+      {
+        "name": "times",
+        "type": "INT",
+        "required": false,
+        "default": null,
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "indexVariable",
+        "type": "STRING",
+        "required": false,
+        "default": null,
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "checkFirst",
+        "type": "BOOLEAN",
+        "required": false,
+        "default": "false",
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "maxIterations",
+        "type": "INT",
+        "required": false,
+        "default": "1000",
+        "variable_list": false,
+        "expression": false
+      }
+    ],
+    "slots": [
+      {
+        "name": "body"
+      },
+      {
+        "name": "stopWhen"
+      }
+    ]
+  },
+  {
+    "id": "match",
+    "has_output": true,
+    "parameters": [
+      {
+        "name": "subject",
+        "type": "STRING",
+        "required": false,
+        "default": null,
+        "variable_list": false,
+        "expression": true
+      }
+    ],
+    "slots": [
+      {
+        "name": "cases"
+      },
+      {
+        "name": "default"
+      }
+    ]
+  },
+  {
+    "id": "set",
+    "has_output": true,
+    "parameters": [
+      {
+        "name": "variable",
+        "type": "STRING",
+        "required": true,
+        "default": null,
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "expression",
+        "type": "STRING",
+        "required": true,
+        "default": null,
+        "variable_list": false,
+        "expression": true
+      }
+    ],
+    "slots": []
+  },
+  {
+    "id": "speaker",
+    "has_output": false,
+    "parameters": [
+      {
+        "name": "text",
+        "type": "STRING",
+        "required": true,
+        "default": null,
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "speechRate",
+        "type": "DECIMAL",
+        "required": false,
+        "default": "1.0",
+        "variable_list": false,
+        "expression": false
+      }
+    ],
+    "slots": []
+  },
+  {
+    "id": "vibrate",
+    "has_output": true,
+    "parameters": [
+      {
+        "name": "seconds",
+        "type": "DECIMAL",
+        "required": false,
+        "default": "1",
+        "variable_list": false,
+        "expression": false
+      }
+    ],
+    "slots": []
+  },
+  {
+    "id": "wait",
+    "has_output": false,
+    "parameters": [
+      {
+        "name": "seconds",
+        "type": "DECIMAL",
+        "required": true,
+        "default": null,
+        "variable_list": false,
+        "expression": false
+      }
+    ],
+    "slots": []
+  }
+]
