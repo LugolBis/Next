@@ -11,7 +11,7 @@ from pathlib import Path
 
 from src.constants import build_global_constants
 from src.kotlin import extract_services, scan_extra_param_lists
-from src.markdown import render_markdown
+from src.markdown import write_skill
 from src.models import ServiceSpec
 from src.tokens import strip_comments
 
@@ -89,9 +89,10 @@ def main() -> int:
         )
         print(f"✓ {args.json_out} ({len(services)} services)")
 
-    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.out).write_text(render_markdown(services), encoding="utf-8")
-    print(f"✓ {args.out} ({len(services)} services)")
+    skills_out = Path(args.out)
+    skills_out.parent.mkdir(parents=True, exist_ok=True)
+    write_skill(services, skills_out)
+    print(f"✓ {skills_out} ({len(services)} services)")
     print("  services : " + ", ".join(s.id for s in services))
     return 0
 
