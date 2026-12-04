@@ -158,6 +158,20 @@ class ListenerService @Inject constructor(
                     }
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
                         close(PermissionDeniedException(Manifest.permission.RECORD_AUDIO))
+                    
+                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> close(
+                        ServiceUnavailableException(
+                            "Le pack de langue hors ligne est manquant. " +
+                            "Veuillez le télécharger dans les paramètres de reconnaissance vocale."
+                        )
+                    )
+
+                    SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_SERVER -> {
+                        createFreshRecognizer()
+                        listen()
+                    }
+                    
                     else -> close(
                         ServiceUnavailableException("Erreur de reconnaissance vocale (code $error). Vérifiez la connexion ou installez le pack de langue hors-ligne."),
                     )
@@ -178,4 +192,12 @@ class ListenerService @Inject constructor(
             recognizer.destroy()
         }
     }.flowOn(Dispatchers.Main.immediate) // SpeechRecognizer exige le thread principal
+
+    private fun createFreshRecognizer(): SpeechRecognizer {
+        recognizer?.destroy()
+        return SpeechRecognizer.createSpeechRecognizer(appContext).also {
+            it.setRecognitionListener(listener)
+            recognizer = it
+        }
+    }
 }
