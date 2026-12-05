@@ -136,6 +136,14 @@
         "default": "false",
         "variable_list": false,
         "expression": false
+      },
+      {
+        "name": "engine",
+        "type": "STRING",
+        "required": false,
+        "default": "raw.trim().toDoubleOrNull() ?: return@mapNotNull null",
+        "variable_list": false,
+        "expression": false
       }
     ],
     "slots": []
