@@ -17,6 +17,8 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.next.app.core.engine.VariableResolver
 import com.next.app.core.model.ServiceCall
+import com.next.app.core.service.DownloadCheck
+import com.next.app.core.service.DownloadCheckError
 import com.next.app.core.service.DownloadOutcome
 import com.next.app.core.service.DownloadableResource
 import com.next.app.core.service.ExecutionContext
@@ -54,14 +56,22 @@ import kotlin.time.Duration.Companion.seconds
 /** Mot-clé détecté : [phrase] reconnue et [at], l'instant exact de la détection. */
 data class Detection(val phrase: String, val at: Instant)
 
-/** État du pack de reconnaissance vocale hors-ligne d'une langue sur cet appareil. */
-enum class LanguagePackStatus {
+/** Résultat du contrôle du pack de reconnaissance vocale hors-ligne d'une langue sur cet appareil. */
+sealed interface LanguagePackStatus {
     /** Installé : la reconnaissance hors-ligne est possible. */
-    INSTALLED,
+    data object Installed : LanguagePackStatus
+
     /** Pris en charge hors-ligne mais pas encore installé : [ListenerService.downloadLanguagePack] sait l'obtenir. */
-    DOWNLOADABLE,
-    /** Aucun pack hors-ligne pour cette langue, ou réponse impossible (Android < 13, service de reconnaissance muet). */
-    UNAVAILABLE,
+    data object Downloadable : LanguagePackStatus
+
+    /** Langue reconnue (en ligne, ou par une variante régionale) mais sans pack hors-ligne à installer. */
+    data object NothingToDownload : LanguagePackStatus
+
+    /** Contrôle sans objet ou non concluant (Android < 13, service qui répond sans aucune liste) : rien à dire. */
+    data object Unknown : LanguagePackStatus
+
+    /** Le contrôle a détecté un problème, avec le détail à montrer à l'utilisateur. */
+    class Failed(val error: DownloadCheckError) : LanguagePackStatus
 }
 
 /**
@@ -234,50 +244,123 @@ class ListenerService @Inject constructor(
     // --- Pack de langue hors-ligne -------------------------------------------------------------------------------
 
     /**
-     * Pack de langue à proposer pour [call], ou rien. Appelé par l'éditeur au clic sur « Enregistrer » : une
-     * ressource n'est renvoyée que si le pack **manque** et que [downloadLanguagePack] sait l'obtenir.
+     * Contrôle le pack de langue de l'étape [call] (voir [NextService.optionalDownloads]).
      *
-     * La langue est lue dans le paramètre `language` (défaut `en-US`), `$variable` globale résolue. Si elle dépend de
-     * la sortie d'une autre étape, elle est inconnue à l'édition : rien n'est proposé.
+     * La langue est lue dans le paramètre `language` (défaut `en-US`), `$variable` globale résolue ; si elle dépend de
+     * la sortie d'une autre étape, elle est inconnue à l'édition : rien n'est dit. Résultat :
+     *  - pack absent et téléchargeable (Android 14+) → la ressource à proposer ;
+     *  - problème → l'erreur, avec un `code` parmi les `ERR_*` de ce service (voir [checkLanguageSupport]) ;
+     *  - sinon → [DownloadCheck.NONE].
      */
-    override suspend fun optionalDownloads(call: ServiceCall, globals: Map<String, String>): List<DownloadableResource> {
-        if (!canDownloadLanguagePacks) return emptyList()
+    override suspend fun optionalDownloads(call: ServiceCall, globals: Map<String, String>): DownloadCheck {
         val raw = call.params["language"]?.takeIf { it.isNotBlank() } ?: DEFAULT_LANGUAGE
         val tag = try {
             VariableResolver.resolve(raw, globals).trim()
         } catch (e: UnresolvedVariableException) {
-            return emptyList()
+            return DownloadCheck.NONE
         }
-        if (tag.isEmpty() || checkLanguageSupport(tag) != LanguagePackStatus.DOWNLOADABLE) return emptyList()
+        if (tag.isEmpty()) return DownloadCheck.NONE
 
+        return when (val status = checkLanguageSupport(tag)) {
+            is LanguagePackStatus.Failed -> DownloadCheck.failed(status.error)
+            // Sous Android 14 on ne propose pas ce qu'on ne sait pas obtenir (voir downloadLanguagePack).
+            is LanguagePackStatus.Downloadable ->
+                if (canDownloadLanguagePacks) DownloadCheck.of(languagePackResource(tag)) else DownloadCheck.NONE
+            else -> DownloadCheck.NONE
+        }
+    }
+
+    private fun languagePackResource(tag: String): DownloadableResource {
         val name = Locale.forLanguageTag(tag.replace('_', '-')).getDisplayName(Locale.FRENCH).ifBlank { tag }
-        return listOf(
-            DownloadableResource(
-                key = "listener:language:${normalizeTag(tag)}",
-                title = "Reconnaissance vocale : $name",
-                description = "Pack de langue hors-ligne ($tag) : permet d'écouter sans connexion.",
-                download = { onProgress -> downloadLanguagePack(tag, onProgress) },
-            ),
+        return DownloadableResource(
+            key = "listener:language:${normalizeTag(tag)}",
+            title = "Reconnaissance vocale : $name",
+            description = "Pack de langue hors-ligne ($tag) : permet d'écouter sans connexion.",
+            download = { onProgress -> downloadLanguagePack(tag, onProgress) },
         )
     }
 
     /**
-     * État du pack hors-ligne de [languageTag] (ex. `fr-FR`). Ne lance jamais d'exception : `UNAVAILABLE` si la
-     * réponse est impossible (Android < 13, service muet au-delà de [SUPPORT_CHECK_TIMEOUT], erreur du service).
+     * Contrôle le pack hors-ligne de [languageTag] (ex. `fr-FR`). Ne lance jamais d'exception ; les problèmes sont
+     * rendus dans [LanguagePackStatus.Failed] avec un code stable :
+     *  - `listener.language_invalid` ([DownloadCheckError.Kind.INVALID_PARAMETER]) : code de langue illisible ;
+     *  - `listener.language_unsupported` ([DownloadCheckError.Kind.INVALID_PARAMETER]) : langue reconnue ni hors-ligne ni en ligne ;
+     *  - `listener.recognition_unavailable` ([DownloadCheckError.Kind.UNAVAILABLE]) : aucun service de reconnaissance vocale ;
+     *  - `listener.check_unsupported` ([DownloadCheckError.Kind.UNAVAILABLE]) : le service ne sait pas lister ses packs ;
+     *  - `listener.check_timeout` ([DownloadCheckError.Kind.CHECK_FAILED]) : le service n'a pas répondu dans [SUPPORT_CHECK_TIMEOUT] ;
+     *  - `listener.check_failed` ([DownloadCheckError.Kind.CHECK_FAILED]) : le service a répondu par une erreur.
      * Peut être appelée depuis n'importe quel thread.
      */
     suspend fun checkLanguageSupport(languageTag: String): LanguagePackStatus {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return LanguagePackStatus.UNAVAILABLE
         val wanted = normalizeTag(languageTag)
-        if (wanted == "und") return LanguagePackStatus.UNAVAILABLE // tag illisible
-
-        val support = querySupport(languageTag) ?: return LanguagePackStatus.UNAVAILABLE
-        return when {
-            support.installedOnDeviceLanguages.any { normalizeTag(it) == wanted } -> LanguagePackStatus.INSTALLED
-            // Pris en charge hors-ligne mais absent : c'est le seul cas où un téléchargement a un sens.
-            support.supportedOnDeviceLanguages.any { normalizeTag(it) == wanted } -> LanguagePackStatus.DOWNLOADABLE
-            else -> LanguagePackStatus.UNAVAILABLE
+        if (wanted == "und") {
+            return LanguagePackStatus.Failed(
+                DownloadCheckError(
+                    kind = DownloadCheckError.Kind.INVALID_PARAMETER,
+                    message = "« $languageTag » n'est pas un code de langue valide (exemples : fr-FR, en-US).",
+                    code = ERR_LANGUAGE_INVALID,
+                    param = "language",
+                ),
+            )
         }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return LanguagePackStatus.Unknown
+        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
+            return LanguagePackStatus.Failed(
+                DownloadCheckError(
+                    kind = DownloadCheckError.Kind.UNAVAILABLE,
+                    message = "Aucun service de reconnaissance vocale sur cet appareil (services Google manquants ?). " +
+                        "Cette étape ne pourra pas s'exécuter.",
+                    code = ERR_RECOGNITION_UNAVAILABLE,
+                ),
+            )
+        }
+
+        return when (val query = querySupport(languageTag)) {
+            is SupportQuery.Timeout -> LanguagePackStatus.Failed(
+                DownloadCheckError(
+                    kind = DownloadCheckError.Kind.CHECK_FAILED,
+                    message = "Le service de reconnaissance vocale n'a pas répondu en ${SUPPORT_CHECK_TIMEOUT.inWholeSeconds} s. " +
+                        "Impossible de savoir si le pack de langue est installé.",
+                    code = ERR_CHECK_TIMEOUT,
+                ),
+            )
+            is SupportQuery.Error -> LanguagePackStatus.Failed(supportCheckError(query.code))
+            is SupportQuery.Success -> classify(languageTag, wanted, query)
+        }
+    }
+
+    private fun classify(languageTag: String, wanted: String, query: SupportQuery.Success): LanguagePackStatus {
+        val everything = query.installed + query.supported + query.online
+        return when {
+            query.installed.any { normalizeTag(it) == wanted } -> LanguagePackStatus.Installed
+            // Pris en charge hors-ligne mais absent : c'est le seul cas où un téléchargement a un sens.
+            query.supported.any { normalizeTag(it) == wanted } -> LanguagePackStatus.Downloadable
+            // Le service n'a listé aucune langue : impossible de conclure, on ne l'accuse de rien.
+            everything.isEmpty() -> LanguagePackStatus.Unknown
+            everything.any { sameLanguage(it, wanted) } -> LanguagePackStatus.NothingToDownload
+            else -> LanguagePackStatus.Failed(
+                DownloadCheckError(
+                    kind = DownloadCheckError.Kind.INVALID_PARAMETER,
+                    message = "La langue « $languageTag » n'est reconnue ni hors ligne ni en ligne par le service de " +
+                        "reconnaissance vocale de cet appareil.",
+                    code = ERR_LANGUAGE_UNSUPPORTED,
+                    param = "language",
+                ),
+            )
+        }
+    }
+
+    private fun supportCheckError(code: Int) = when (code) {
+        SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT -> DownloadCheckError(
+            kind = DownloadCheckError.Kind.UNAVAILABLE,
+            message = "Le service de reconnaissance vocale de cet appareil ne peut pas indiquer quels packs de langue sont installés.",
+            code = ERR_CHECK_UNSUPPORTED,
+        )
+        else -> DownloadCheckError(
+            kind = DownloadCheckError.Kind.CHECK_FAILED,
+            message = "Le service de reconnaissance vocale a échoué à vérifier les packs de langue (code $code).",
+            code = ERR_CHECK_FAILED,
+        )
     }
 
     /**
@@ -342,24 +425,32 @@ class ListenerService @Inject constructor(
         }
     }
 
-    /** `checkRecognitionSupport` (API 33) ; `null` si le service échoue ou ne répond pas dans [SUPPORT_CHECK_TIMEOUT]. */
+    /** `checkRecognitionSupport` (API 33) : listes de langues, erreur du service, ou délai [SUPPORT_CHECK_TIMEOUT] dépassé. */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private suspend fun querySupport(languageTag: String): RecognitionSupport? =
+    private suspend fun querySupport(languageTag: String): SupportQuery =
         withContext(Dispatchers.Main.immediate) {
             withTimeoutOrNull(SUPPORT_CHECK_TIMEOUT) {
                 val recognizer = SpeechRecognizer.createSpeechRecognizer(appContext)
                 try {
-                    suspendCancellableCoroutine<RecognitionSupport?> { continuation ->
+                    suspendCancellableCoroutine<SupportQuery> { continuation ->
                         recognizer.checkRecognitionSupport(
                             languagePackIntent(languageTag),
                             ContextCompat.getMainExecutor(appContext),
                             object : RecognitionSupportCallback {
                                 override fun onSupportResult(recognitionSupport: RecognitionSupport) {
-                                    if (continuation.isActive) continuation.resume(recognitionSupport)
+                                    if (continuation.isActive) {
+                                        continuation.resume(
+                                            SupportQuery.Success(
+                                                installed = recognitionSupport.installedOnDeviceLanguages,
+                                                supported = recognitionSupport.supportedOnDeviceLanguages,
+                                                online = recognitionSupport.onlineLanguages,
+                                            ),
+                                        )
+                                    }
                                 }
 
                                 override fun onError(error: Int) {
-                                    if (continuation.isActive) continuation.resume(null)
+                                    if (continuation.isActive) continuation.resume(SupportQuery.Error(error))
                                 }
                             },
                         )
@@ -367,7 +458,7 @@ class ListenerService @Inject constructor(
                 } finally {
                     recognizer.destroy()
                 }
-            }
+            } ?: SupportQuery.Timeout
         }
 
     /** Même intent pour interroger et télécharger : le modèle visé doit être identique. */
@@ -380,6 +471,13 @@ class ListenerService @Inject constructor(
 
     /** `fr_fr` / `FR-fr` / `fr-FR` désignent la même langue : comparaison sur la forme BCP 47 canonique. */
     private fun normalizeTag(tag: String): String = Locale.forLanguageTag(tag.trim().replace('_', '-')).toLanguageTag()
+
+    /** Même langue, la région n'étant comparée que si [wanted] en précise une (`fr` correspond à `fr-FR` et `fr-CA`). */
+    private fun sameLanguage(listed: String, wanted: String): Boolean {
+        val a = Locale.forLanguageTag(listed.trim().replace('_', '-'))
+        val b = Locale.forLanguageTag(wanted)
+        return a.language == b.language && (b.country.isEmpty() || a.country == b.country)
+    }
 
     private fun downloadErrorMessage(languageTag: String, error: Int): String = when (error) {
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
@@ -397,7 +495,30 @@ class ListenerService @Inject constructor(
 
     private companion object {
         const val DEFAULT_LANGUAGE = "en-US"
+
+        // Codes d'erreur stables du contrôle de pack de langue (voir checkLanguageSupport).
+        const val ERR_LANGUAGE_INVALID = "listener.language_invalid"
+        const val ERR_LANGUAGE_UNSUPPORTED = "listener.language_unsupported"
+        const val ERR_RECOGNITION_UNAVAILABLE = "listener.recognition_unavailable"
+        const val ERR_CHECK_UNSUPPORTED = "listener.check_unsupported"
+        const val ERR_CHECK_TIMEOUT = "listener.check_timeout"
+        const val ERR_CHECK_FAILED = "listener.check_failed"
+
         /** Au-delà, le contrôle est abandonné (réponse « inconnue ») : il ne doit jamais bloquer l'enregistrement. */
         val SUPPORT_CHECK_TIMEOUT = 4.seconds
     }
+}
+
+/** Réponse brute de `checkRecognitionSupport`, sans type d'API récente dans les signatures. */
+private sealed interface SupportQuery {
+    class Success(
+        val installed: List<String>,
+        val supported: List<String>,
+        val online: List<String>,
+    ) : SupportQuery
+
+    /** Code d'erreur `SpeechRecognizer.ERROR_*`. */
+    class Error(val code: Int) : SupportQuery
+
+    data object Timeout : SupportQuery
 }
