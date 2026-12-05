@@ -31,6 +31,7 @@ import com.next.app.core.service.ServiceParams
 import com.next.app.core.service.ServiceResult
 import com.next.app.core.service.ServiceTimeoutException
 import com.next.app.core.service.ServiceUnavailableException
+import com.next.app.core.service.StepCheck
 import com.next.app.core.service.UnresolvedVariableException
 import com.next.app.core.time.Timestamps
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -55,6 +56,32 @@ import kotlin.time.Duration.Companion.seconds
 
 /** Mot-clé détecté : [phrase] reconnue et [at], l'instant exact de la détection. */
 data class Detection(val phrase: String, val at: Instant)
+
+/**
+ * Moteur de reconnaissance vocale du Listener (paramètre `engine`).
+ *
+ * Le choix compte pour les packs de langue : seul le recognizer **sur l'appareil** accepte qu'une application liste
+ * (`checkRecognitionSupport`) et télécharge (`triggerModelDownload`) ses packs. Le service par défaut du téléphone
+ * (souvent l'app Google) répond `ERROR_CANNOT_CHECK_SUPPORT` : il gère ses packs dans ses propres réglages.
+ */
+enum class ListenerEngine(val value: String) {
+    /** `on_device` si `preferOffline` est vrai et que l'appareil en a un, sinon `system`. */
+    AUTO("auto"),
+    /** Recognizer sur l'appareil (`createOnDeviceSpeechRecognizer`, Android 12+) : toujours hors-ligne, packs gérables par Next. */
+    ON_DEVICE("on_device"),
+    /** Service de reconnaissance par défaut du système (`createSpeechRecognizer`) : packs gérés par ses propres réglages. */
+    SYSTEM("system"),
+    ;
+
+    companion object {
+        /** Moteur désigné par [raw] (insensible à la casse) ; vide ou `null` → [AUTO] ; valeur inconnue → `null`. */
+        fun parse(raw: String?): ListenerEngine? {
+            val text = raw?.trim().orEmpty()
+            if (text.isEmpty()) return AUTO
+            return entries.firstOrNull { it.value.equals(text, ignoreCase = true) }
+        }
+    }
+}
 
 /** Résultat du contrôle du pack de reconnaissance vocale hors-ligne d'une langue sur cet appareil. */
 sealed interface LanguagePackStatus {
@@ -87,9 +114,11 @@ sealed interface LanguagePackStatus {
  * dans les résultats (partiels ou finaux). Il suit la prononciation avec la latence du moteur de
  * reconnaissance (quelques centaines de ms), il ne marque pas le début acoustique du mot.
  *
- * **Pack de langue** : la reconnaissance hors-ligne exige le pack de la langue. À l'enregistrement d'une activity, ce
- * service propose de le télécharger s'il manque ([optionalDownloads] → pop-up de l'éditeur) ; le téléchargement se
- * fait par [downloadLanguagePack] (Android 14+).
+ * **Moteur et pack de langue** : le paramètre `engine` ([ListenerEngine]) choisit le recognizer. Avec `on_device`
+ * (ou `auto` quand `preferOffline` est vrai et que l'appareil en a un), la reconnaissance est hors-ligne et exige le
+ * pack de la langue : à l'enregistrement d'une activity, ce service propose de le télécharger s'il manque
+ * ([optionalDownloads] → pop-up de l'éditeur), via [downloadLanguagePack] (Android 14+). Avec `system`, le service par
+ * défaut du téléphone gère ses packs lui-même : rien n'est contrôlé.
  *
  * Utilisable aussi en code Kotlin : [detections] émet à **chaque** détection.
  * Limite connue : certains appareils jouent un bip à chaque redémarrage du recognizer.
@@ -110,7 +139,18 @@ class ListenerService @Inject constructor(
         ParamSpec("language", ParamType.STRING, required = false, defaultValue = DEFAULT_LANGUAGE, description = "Langue de reconnaissance (ex. en-US, fr-FR)"),
         ParamSpec("timeoutSeconds", ParamType.INT, required = false, defaultValue = "0", description = "Abandon après N secondes (0 = attendre indéfiniment)"),
         ParamSpec("preferOffline", ParamType.BOOLEAN, required = false, defaultValue = "false", description = "Préférer la reconnaissance hors-ligne si disponible"),
+        ParamSpec("engine", ParamType.STRING, required = false, defaultValue = ListenerEngine.AUTO.value, description = "Moteur : auto, on_device (hors-ligne, packs de langue gérés par Next) ou system (service par défaut du téléphone)"),
     ) + Timestamps.OUTPUT_PARAMS
+
+    override fun validate(call: ServiceCall): List<StepCheck> {
+        val raw = call.params["engine"]?.trim().orEmpty()
+        // Une valeur contenant `$` est une variable : inconnue à l'édition, vérifiée à l'exécution.
+        return if (raw.isNotEmpty() && '$' !in raw && ListenerEngine.parse(raw) == null) {
+            listOf(StepCheck("Paramètre « engine » invalide : « $raw » (valeurs possibles : auto, on_device, system)."))
+        } else {
+            emptyList()
+        }
+    }
 
     override suspend fun execute(context: ExecutionContext, params: ServiceParams): ServiceResult {
         val keyword = params.string("keyword").trim()
@@ -120,7 +160,10 @@ class ListenerService @Inject constructor(
         val format = Timestamps.parseFormat(params.string("format"))
         val zone = Timestamps.parseZone(params.string("zone"))
 
-        val detection = detections(keyword, params.string("language"), params.boolean("preferOffline"))
+        val engine = ListenerEngine.parse(params.string("engine"))
+            ?: throw InvalidParameterException("engine", "valeurs possibles : auto, on_device, system")
+
+        val detection = detections(keyword, params.string("language"), params.boolean("preferOffline"), engine)
         val heard: Detection? =
             if (timeout > 0) withTimeoutOrNull(timeout.seconds) { detection.first() } else detection.first()
         if (heard == null) throw ServiceTimeoutException("Mot « $keyword » non détecté en $timeout s")
@@ -136,19 +179,28 @@ class ListenerService @Inject constructor(
         keyword: String,
         language: String = DEFAULT_LANGUAGE,
         preferOffline: Boolean = false,
+        engine: ListenerEngine = ListenerEngine.AUTO,
     ): Flow<Detection> = callbackFlow {
-        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
+        val active = effectiveEngine(engine, preferOffline) // jamais AUTO : le même pour l'écoute, le contrôle et le téléchargement
+        if (active == ListenerEngine.ON_DEVICE) {
+            if (!onDeviceAvailable) {
+                throw ServiceUnavailableException(
+                    "Aucun recognizer sur l'appareil (Android 12+ et services Google requis). " +
+                        "Réglez le paramètre « engine » sur « system » ou « auto ».",
+                )
+            }
+        } else if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
             throw ServiceUnavailableException("Reconnaissance vocale indisponible sur cet appareil (services Google manquants ?).")
         }
         val matcher = Regex("\\b${Regex.escape(keyword)}\\b", RegexOption.IGNORE_CASE)
-        var recognizer = SpeechRecognizer.createSpeechRecognizer(appContext)
+        var recognizer = createRecognizer(active)
         lateinit var listener: RecognitionListener // affecté plus bas ; lu par createFreshRecognizer()
         val handler = Handler(Looper.getMainLooper())
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline || active == ListenerEngine.ON_DEVICE)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
         }
 
@@ -178,7 +230,7 @@ class ListenerService @Inject constructor(
         /** Remplace le recognizer (après une erreur client/serveur) par une instance neuve, branchée sur le même listener. */
         fun createFreshRecognizer() {
             recognizer.destroy()
-            recognizer = SpeechRecognizer.createSpeechRecognizer(appContext).also { it.setRecognitionListener(listener) }
+            recognizer = createRecognizer(active).also { it.setRecognitionListener(listener) }
         }
 
         listener = object : RecognitionListener {
@@ -209,8 +261,13 @@ class ListenerService @Inject constructor(
                     SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
                     SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> close(
                         ServiceUnavailableException(
-                            "Le pack de langue hors ligne est manquant. " +
-                            "Veuillez le télécharger dans les paramètres de reconnaissance vocale."
+                            if (active == ListenerEngine.ON_DEVICE) {
+                                "Le pack de langue hors ligne est manquant. " +
+                                    "Ouvrez l'activity dans l'éditeur et enregistrez-la : Next proposera de le télécharger."
+                            } else {
+                                "Le pack de langue hors ligne est manquant. " +
+                                    "Veuillez le télécharger dans les paramètres de reconnaissance vocale."
+                            },
                         )
                     )
 
@@ -241,34 +298,74 @@ class ListenerService @Inject constructor(
         }
     }.flowOn(Dispatchers.Main.immediate) // SpeechRecognizer exige le thread principal
 
+    // --- Moteur de reconnaissance ----------------------------------------------------------------------------------
+
+    /** Moteur réellement utilisé pour [requested] et [preferOffline] : jamais [ListenerEngine.AUTO]. */
+    fun effectiveEngine(requested: ListenerEngine, preferOffline: Boolean): ListenerEngine = when (requested) {
+        ListenerEngine.AUTO -> if (preferOffline && onDeviceAvailable) ListenerEngine.ON_DEVICE else ListenerEngine.SYSTEM
+        else -> requested
+    }
+
+    /** Un recognizer sur l'appareil existe (Android 12+ et service de reconnaissance sur l'appareil installé). */
+    private val onDeviceAvailable: Boolean
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
+
+    /** Crée le recognizer de [engine] (déjà résolu, donc ni `AUTO`). Thread principal obligatoire. */
+    private fun createRecognizer(engine: ListenerEngine): SpeechRecognizer =
+        if (engine == ListenerEngine.ON_DEVICE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+        } else {
+            SpeechRecognizer.createSpeechRecognizer(appContext)
+        }
+
     // --- Pack de langue hors-ligne -------------------------------------------------------------------------------
 
     /**
      * Contrôle le pack de langue de l'étape [call] (voir [NextService.optionalDownloads]).
      *
-     * La langue est lue dans le paramètre `language` (défaut `en-US`), `$variable` globale résolue ; si elle dépend de
-     * la sortie d'une autre étape, elle est inconnue à l'édition : rien n'est dit. Résultat :
+     * Lit `language` (défaut `en-US`), `preferOffline` et `engine`, `$variable` globale résolue ; si l'un dépend de la
+     * sortie d'une autre étape, il est inconnu à l'édition : rien n'est dit. Seul le recognizer **sur l'appareil** est
+     * contrôlé (voir [ListenerEngine]) : avec `system`, ou `auto` sans `preferOffline`, il n'y a rien à vérifier.
+     * Résultat :
      *  - pack absent et téléchargeable (Android 14+) → la ressource à proposer ;
      *  - problème → l'erreur, avec un `code` parmi les `ERR_*` de ce service (voir [checkLanguageSupport]) ;
      *  - sinon → [DownloadCheck.NONE].
      */
     override suspend fun optionalDownloads(call: ServiceCall, globals: Map<String, String>): DownloadCheck {
-        val raw = call.params["language"]?.takeIf { it.isNotBlank() } ?: DEFAULT_LANGUAGE
-        val tag = try {
-            VariableResolver.resolve(raw, globals).trim()
+        val settings = try {
+            packSettings(call, globals)
         } catch (e: UnresolvedVariableException) {
-            return DownloadCheck.NONE
-        }
-        if (tag.isEmpty()) return DownloadCheck.NONE
+            null
+        } ?: return DownloadCheck.NONE // variable inconnue à l'édition, ou `engine` invalide (validate() le signale déjà)
 
-        return when (val status = checkLanguageSupport(tag)) {
+        if (effectiveEngine(settings.engine, settings.preferOffline) != ListenerEngine.ON_DEVICE) return DownloadCheck.NONE
+
+        return when (val status = checkLanguageSupport(settings.tag)) {
             is LanguagePackStatus.Failed -> DownloadCheck.failed(status.error)
             // Sous Android 14 on ne propose pas ce qu'on ne sait pas obtenir (voir downloadLanguagePack).
             is LanguagePackStatus.Downloadable ->
-                if (canDownloadLanguagePacks) DownloadCheck.of(languagePackResource(tag)) else DownloadCheck.NONE
+                if (canDownloadLanguagePacks) DownloadCheck.of(languagePackResource(settings.tag)) else DownloadCheck.NONE
             else -> DownloadCheck.NONE
         }
     }
+
+    private class PackSettings(val tag: String, val engine: ListenerEngine, val preferOffline: Boolean)
+
+    /** Réglages utiles au contrôle ; `null` si `engine` est invalide. Lance [UnresolvedVariableException]. */
+    private fun packSettings(call: ServiceCall, globals: Map<String, String>): PackSettings? {
+        val engine = ListenerEngine.parse(resolvedParam(call, "engine", globals)) ?: return null
+        return PackSettings(
+            tag = resolvedParam(call, "language", globals) ?: DEFAULT_LANGUAGE,
+            engine = engine,
+            preferOffline = resolvedParam(call, "preferOffline", globals).equals("true", ignoreCase = true),
+        )
+    }
+
+    /** Paramètre [name] de [call], `$variables` globales résolues ; `null` si absent ou vide. */
+    private fun resolvedParam(call: ServiceCall, name: String, globals: Map<String, String>): String? =
+        call.params[name]?.takeIf { it.isNotBlank() }
+            ?.let { VariableResolver.resolve(it, globals).trim() }
+            ?.takeIf { it.isNotEmpty() }
 
     private fun languagePackResource(tag: String): DownloadableResource {
         val name = Locale.forLanguageTag(tag.replace('_', '-')).getDisplayName(Locale.FRENCH).ifBlank { tag }
@@ -281,12 +378,12 @@ class ListenerService @Inject constructor(
     }
 
     /**
-     * Contrôle le pack hors-ligne de [languageTag] (ex. `fr-FR`). Ne lance jamais d'exception ; les problèmes sont
-     * rendus dans [LanguagePackStatus.Failed] avec un code stable :
-     *  - `listener.language_invalid` ([DownloadCheckError.Kind.INVALID_PARAMETER]) : code de langue illisible ;
-     *  - `listener.language_unsupported` ([DownloadCheckError.Kind.INVALID_PARAMETER]) : langue reconnue ni hors-ligne ni en ligne ;
-     *  - `listener.recognition_unavailable` ([DownloadCheckError.Kind.UNAVAILABLE]) : aucun service de reconnaissance vocale ;
-     *  - `listener.check_unsupported` ([DownloadCheckError.Kind.UNAVAILABLE]) : le service ne sait pas lister ses packs ;
+     * Contrôle le pack hors-ligne de [languageTag] (ex. `fr-FR`) auprès du recognizer **sur l'appareil**. Ne lance
+     * jamais d'exception ; les problèmes sont rendus dans [LanguagePackStatus.Failed] avec un code stable :
+     *  - `listener.language_invalid` ([DownloadCheckError.Kind.INVALID_PARAMETER], paramètre `language`) : code de langue illisible ;
+     *  - `listener.language_unsupported` ([DownloadCheckError.Kind.INVALID_PARAMETER], paramètre `language`) : aucun pack pour cette langue sur l'appareil ;
+     *  - `listener.on_device_unavailable` ([DownloadCheckError.Kind.INVALID_PARAMETER], paramètre `engine`) : pas de recognizer sur l'appareil ;
+     *  - `listener.check_unsupported` ([DownloadCheckError.Kind.INVALID_PARAMETER], paramètre `engine`) : ce recognizer ne sait pas lister ses packs ;
      *  - `listener.check_timeout` ([DownloadCheckError.Kind.CHECK_FAILED]) : le service n'a pas répondu dans [SUPPORT_CHECK_TIMEOUT] ;
      *  - `listener.check_failed` ([DownloadCheckError.Kind.CHECK_FAILED]) : le service a répondu par une erreur.
      * Peut être appelée depuis n'importe quel thread.
@@ -303,17 +400,18 @@ class ListenerService @Inject constructor(
                 ),
             )
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return LanguagePackStatus.Unknown
-        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
+        if (!onDeviceAvailable) {
             return LanguagePackStatus.Failed(
                 DownloadCheckError(
-                    kind = DownloadCheckError.Kind.UNAVAILABLE,
-                    message = "Aucun service de reconnaissance vocale sur cet appareil (services Google manquants ?). " +
-                        "Cette étape ne pourra pas s'exécuter.",
-                    code = ERR_RECOGNITION_UNAVAILABLE,
+                    kind = DownloadCheckError.Kind.INVALID_PARAMETER,
+                    message = "Aucun recognizer sur l'appareil (Android 12+ et services Google requis). " +
+                        "Réglez le paramètre « engine » sur « system » ou « auto ».",
+                    code = ERR_ON_DEVICE_UNAVAILABLE,
+                    param = "engine",
                 ),
             )
         }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return LanguagePackStatus.Unknown // API de contrôle : Android 13+
 
         return when (val query = querySupport(languageTag)) {
             is SupportQuery.Timeout -> LanguagePackStatus.Failed(
@@ -333,7 +431,8 @@ class ListenerService @Inject constructor(
         val everything = query.installed + query.supported + query.online
         return when {
             query.installed.any { normalizeTag(it) == wanted } -> LanguagePackStatus.Installed
-            // Pris en charge hors-ligne mais absent : c'est le seul cas où un téléchargement a un sens.
+            // Prise en charge mais « à télécharger avant usage » (doc de getSupportedOnDeviceLanguages) : le seul cas
+            // où un téléchargement a un sens.
             query.supported.any { normalizeTag(it) == wanted } -> LanguagePackStatus.Downloadable
             // Le service n'a listé aucune langue : impossible de conclure, on ne l'accuse de rien.
             everything.isEmpty() -> LanguagePackStatus.Unknown
@@ -341,8 +440,8 @@ class ListenerService @Inject constructor(
             else -> LanguagePackStatus.Failed(
                 DownloadCheckError(
                     kind = DownloadCheckError.Kind.INVALID_PARAMETER,
-                    message = "La langue « $languageTag » n'est reconnue ni hors ligne ni en ligne par le service de " +
-                        "reconnaissance vocale de cet appareil.",
+                    message = "Aucun pack pour la langue « $languageTag » sur le recognizer de l'appareil. " +
+                        "Choisissez une autre langue, ou réglez « engine » sur « system » pour la reconnaissance par défaut.",
                     code = ERR_LANGUAGE_UNSUPPORTED,
                     param = "language",
                 ),
@@ -351,10 +450,13 @@ class ListenerService @Inject constructor(
     }
 
     private fun supportCheckError(code: Int) = when (code) {
+        // Le recognizer sur l'appareil lui-même refuse : seul l'utilisateur peut changer de moteur.
         SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT -> DownloadCheckError(
-            kind = DownloadCheckError.Kind.UNAVAILABLE,
-            message = "Le service de reconnaissance vocale de cet appareil ne peut pas indiquer quels packs de langue sont installés.",
+            kind = DownloadCheckError.Kind.INVALID_PARAMETER,
+            message = "Le recognizer sur l'appareil de ce téléphone ne permet pas de vérifier les packs de langue. " +
+                "Réglez « engine » sur « system » pour utiliser le service de reconnaissance par défaut.",
             code = ERR_CHECK_UNSUPPORTED,
+            param = "engine",
         )
         else -> DownloadCheckError(
             kind = DownloadCheckError.Kind.CHECK_FAILED,
@@ -364,9 +466,9 @@ class ListenerService @Inject constructor(
     }
 
     /**
-     * Télécharge le pack hors-ligne de [languageTag] et **suspend jusqu'à l'issue** : [DownloadOutcome.COMPLETED]
-     * (installé) ou [DownloadOutcome.SCHEDULED] (planifié par le système, ex. attente du Wi-Fi : il continue sans
-     * nous). [onProgress] reçoit le pourcentage (0..100) sur le thread principal.
+     * Télécharge le pack hors-ligne de [languageTag] pour le recognizer **sur l'appareil** et **suspend jusqu'à
+     * l'issue** : [DownloadOutcome.COMPLETED] (installé) ou [DownloadOutcome.SCHEDULED] (planifié par le système, ex.
+     * attente du Wi-Fi : il continue sans nous). [onProgress] reçoit le pourcentage (0..100) sur le thread principal.
      *
      * L'annulation de la coroutine interrompt la demande et détruit le `SpeechRecognizer`.
      *
@@ -384,17 +486,17 @@ class ListenerService @Inject constructor(
                     "Installez-le dans les paramètres de reconnaissance vocale de l'appareil.",
             )
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
-            throw ServiceUnavailableException("Reconnaissance vocale indisponible sur cet appareil (services Google manquants ?).")
+        if (!onDeviceAvailable) {
+            throw ServiceUnavailableException("Aucun recognizer sur l'appareil (Android 12+ et services Google requis).")
         }
         // SpeechRecognizer exige le thread principal.
         return withContext(Dispatchers.Main.immediate) { triggerDownload(languageTag, report = onProgress) }
     }
 
-    /** Crée un recognizer, lance le téléchargement et attend son issue ; le `finally` s'exécute aussi sur annulation. */
+    /** Crée le recognizer, lance le téléchargement et attend son issue ; le `finally` s'exécute aussi sur annulation. */
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private suspend fun triggerDownload(languageTag: String, report: (Int) -> Unit): DownloadOutcome {
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(appContext)
+        val recognizer = createRecognizer(ListenerEngine.ON_DEVICE)
         try {
             return suspendCancellableCoroutine<DownloadOutcome> { continuation ->
                 recognizer.triggerModelDownload(
@@ -430,7 +532,7 @@ class ListenerService @Inject constructor(
     private suspend fun querySupport(languageTag: String): SupportQuery =
         withContext(Dispatchers.Main.immediate) {
             withTimeoutOrNull(SUPPORT_CHECK_TIMEOUT) {
-                val recognizer = SpeechRecognizer.createSpeechRecognizer(appContext)
+                val recognizer = createRecognizer(ListenerEngine.ON_DEVICE)
                 try {
                     suspendCancellableCoroutine<SupportQuery> { continuation ->
                         recognizer.checkRecognitionSupport(
@@ -486,6 +588,9 @@ class ListenerService @Inject constructor(
             "Le pack hors-ligne de la langue « $languageTag » n'est pas disponible."
         SpeechRecognizer.ERROR_TOO_MANY_REQUESTS ->
             "Trop de demandes de téléchargement en cours. Réessayez dans un instant."
+        SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS ->
+            "Le service de reconnaissance de cet appareil ne permet pas de suivre le téléchargement. " +
+                "Installez le pack dans les paramètres de reconnaissance vocale."
         else -> "Échec du téléchargement du pack de langue (code $error)."
     }
 
@@ -499,12 +604,12 @@ class ListenerService @Inject constructor(
         // Codes d'erreur stables du contrôle de pack de langue (voir checkLanguageSupport).
         const val ERR_LANGUAGE_INVALID = "listener.language_invalid"
         const val ERR_LANGUAGE_UNSUPPORTED = "listener.language_unsupported"
-        const val ERR_RECOGNITION_UNAVAILABLE = "listener.recognition_unavailable"
+        const val ERR_ON_DEVICE_UNAVAILABLE = "listener.on_device_unavailable"
         const val ERR_CHECK_UNSUPPORTED = "listener.check_unsupported"
         const val ERR_CHECK_TIMEOUT = "listener.check_timeout"
         const val ERR_CHECK_FAILED = "listener.check_failed"
 
-        /** Au-delà, le contrôle est abandonné (réponse « inconnue ») : il ne doit jamais bloquer l'enregistrement. */
+        /** Au-delà, le contrôle est abandonné (« échec passager ») : il ne doit jamais bloquer l'enregistrement. */
         val SUPPORT_CHECK_TIMEOUT = 4.seconds
     }
 }
