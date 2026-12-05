@@ -1,6 +1,6 @@
 ---
 name: next-activity-steps
-description: "Génère et valide des étapes JSON (id, serviceId, params, outputVariable, slots) pour les activities de l'application Android Next, à partir du catalogue de services Next. À utiliser dès que l'utilisateur veut créer, modifier, compléter ou vérifier une activity, une étape ou un enchaînement d'étapes Next, même s'il ne nomme aucun service. Services couverts : bi, case, clock, condition, dashboard, listener, loop, match, set, speaker, vibrate, wait."
+description: "Génère et valide des étapes JSON (id, serviceId, params, outputVariable, slots) pour les activities de l'application Android Next, à partir du catalogue de services Next. À utiliser dès que l'utilisateur veut créer, modifier, compléter ou vérifier une activity, une étape ou un enchaînement d'étapes Next, même s'il ne nomme aucun service. Services couverts : bi, case, clock, condition, dashboard, listener, loop, match, retry, set, speaker, vibrate, wait."
 ---
 
 # Étapes JSON pour les services Next
@@ -50,6 +50,7 @@ Ouvrir la fiche d'un service pour connaître ses paramètres, ses slots et un ex
 | [`listener`](references/services/listener.md) | Listener | Écoute le micro jusqu'à entendre un mot-clé (« next ») et renvoie l'heure de détection (ex. | oui | — |
 | [`loop`](references/services/loop.md) | Loop | Répète des étapes N fois et/ou jusqu'à ce qu'une condition soit vraie. | oui | `body`, `stopWhen` |
 | [`match`](references/services/match.md) | Match | Compare une valeur à une suite de cases (égal, intervalle, liste, texte, regex, expression…) : if / else if / else. | oui | `cases`, `default` |
+| [`retry`](references/services/retry.md) | Retry | Exécute des étapes et les réessaie jusqu'à N tentatives en cas d'erreur. | oui | `body` |
 | [`set`](references/services/set.md) | Set | Calcule une expression (calculs, texte, casts, dates) et la stocke dans une variable globale. | oui | — |
 | [`speaker`](references/services/speaker.md) | Speaker | Lit un texte à voix haute (synthèse vocale anglaise). | non | — |
 | [`vibrate`](references/services/vibrate.md) | Vibrate | Fait vibrer le smartphone pendant le nombre de secondes choisi. | oui | — |

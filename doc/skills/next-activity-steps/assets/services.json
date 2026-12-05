@@ -209,6 +209,41 @@
     ]
   },
   {
+    "id": "retry",
+    "has_output": true,
+    "parameters": [
+      {
+        "name": "times",
+        "type": "INT",
+        "required": true,
+        "default": "3",
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "attemptVariable",
+        "type": "STRING",
+        "required": false,
+        "default": null,
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "delayMillis",
+        "type": "INT",
+        "required": false,
+        "default": "0",
+        "variable_list": false,
+        "expression": false
+      }
+    ],
+    "slots": [
+      {
+        "name": "body"
+      }
+    ]
+  },
+  {
     "id": "set",
     "has_output": true,
     "parameters": [
