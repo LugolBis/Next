@@ -4,6 +4,7 @@ import com.next.app.core.engine.VariableResolver
 import com.next.app.core.model.ServiceCall
 import com.next.app.core.service.ExecutionContext
 import com.next.app.core.service.InvalidParameterException
+import com.next.app.core.service.BlockRunner
 import com.next.app.core.service.NextService
 import com.next.app.core.service.NextException
 import com.next.app.core.service.ParamSpec
@@ -36,6 +37,10 @@ import javax.inject.Singleton
  * une variable de même nom.
  *
  * Sortie : le nombre de tentatives réellement effectuées (utile pour logguer ou vérifier qu'un retry a eu lieu).
+ *
+ * Reprise manuelle : seule l'erreur de la **dernière** tentative est proposée à la reprise (voir
+ * [BlockRunner.setHandlesChildErrors]). Si l'utilisateur relance l'étape et qu'elle réussit, le body se poursuit
+ * normalement dans cette même tentative ; une nouvelle erreur reste définitive (il n'y a plus de tentative).
  *
  * Une pause (au moins 1 ms) sépare les tentatives, pour les mêmes raisons que dans `loop` : éviter de figer le
  * thread principal et laisser la coroutine céder / être annulée.
@@ -120,6 +125,9 @@ class RetryService @Inject constructor() : NextService {
                 attempt++
                 attemptVariable?.let { block.setVariable(it, attempt.toString()) }
                 block.markIteration(attempt)
+                // Tant qu'il reste une tentative, c'est ce service qui traite l'erreur : on ne la propose pas à la reprise.
+                // À la dernière tentative l'erreur est définitive, l'utilisateur peut relancer l'étape en échec.
+                block.setHandlesChildErrors(attempt < times)
 
                 try {
                     block.runSlot(BODY)

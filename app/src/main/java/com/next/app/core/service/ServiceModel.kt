@@ -205,6 +205,14 @@ interface BlockRunner {
 
     /** Signale le début de l'itération [number] (1, 2, …) : l'écran d'exécution réinitialise les étapes imbriquées. */
     suspend fun markIteration(number: Int)
+
+    /**
+     * À appeler par un bloc qui **absorbe** les erreurs de ses étapes imbriquées (ex. `retry` qui va réessayer) : tant que
+     * [handles] est vrai, une erreur imbriquée ne sera pas proposée à l'utilisateur pour être « reprise », puisque le bloc
+     * s'en charge. Repasser à `false` dès que le bloc **ne réessaiera plus** (dernière tentative) : l'erreur est alors
+     * définitive et peut être reprise. Défaut : le bloc n'absorbe rien (`loop`, `match`, `case`…).
+     */
+    fun setHandlesChildErrors(handles: Boolean) {}
 }
 
 /**

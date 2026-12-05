@@ -30,6 +30,8 @@ data class RunUiState(
     val busyElsewhere: Boolean = false,
     /** L'exécution en cours est sous Foreground Service (continue écran éteint). */
     val inBackground: Boolean = false,
+    /** L'exécution est en pause sur une erreur : l'étape en échec propose « Reprendre ici » (voir [StepState.resumable]). */
+    val awaitingResume: Boolean = false,
     /** L'activity contient un service qui exige l'arrière-plan (affiche les conseils notification/batterie). */
     val usesForeground: Boolean = false,
     val message: String? = null,
@@ -78,6 +80,7 @@ class RunViewModel @Inject constructor(
             running = mine && run.running,
             busyElsewhere = !mine && run.running,
             inBackground = mine && run.running && run.inBackground,
+            awaitingResume = mine && run.awaitingResume,
             usesForeground = l.usesForeground,
             message = l.message ?: if (mine) run.message else null,
             missingPermissions = l.missing,
@@ -136,6 +139,11 @@ class RunViewModel @Inject constructor(
     }
 
     fun stop() = controller.stop()
+
+    /** Relance l'étape en échec puis poursuit l'activity (bouton « Reprendre ici »). */
+    fun resume() {
+        controller.resume()
+    }
 
     override fun onCleared() {
         // Exécution liée à l'écran : on l'arrête en quittant. Exécution sous Foreground Service : elle continue.

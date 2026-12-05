@@ -12,8 +12,18 @@ sealed interface ExecutionEvent {
     data class StepStarted(val stepId: String, val serviceId: String) : ExecutionEvent
     data class StepSucceeded(val stepId: String, val output: String?) : ExecutionEvent
 
-    /** @param nested vrai si l'échec vient d'une étape imbriquée (le bloc parent « échoue » en cascade). */
-    data class StepFailed(val stepId: String, val error: NextException, val nested: Boolean = false) : ExecutionEvent
+    /**
+     * @param nested vrai si l'échec vient d'une étape imbriquée (le bloc parent « échoue » en cascade).
+     * @param resumable vrai si le moteur **attend maintenant** la décision du [FailureHandler] : l'étape peut être
+     *   relancée ([FailureDecision.RESUME]). Faux pour un échec que le moteur ne propose pas de reprendre : en
+     *   cascade, absorbé par un bloc englobant (ex. `retry` qui va réessayer), ou sans gestionnaire.
+     */
+    data class StepFailed(
+        val stepId: String,
+        val error: NextException,
+        val nested: Boolean = false,
+        val resumable: Boolean = false,
+    ) : ExecutionEvent
 
     /** Une itération [iteration] (1, 2, …) du bloc [stepId] commence : ses étapes imbriquées repartent « en attente ». */
     data class IterationStarted(val stepId: String, val iteration: Int) : ExecutionEvent

@@ -38,6 +38,13 @@ import javax.inject.Inject
  *
  * Arrêt à la première erreur. L'annulation de la coroutine collectrice (bouton « Arrêter », fermeture de l'écran)
  * interrompt proprement le service en cours, bloc compris.
+ *
+ * **Reprise après erreur.** Si [run] reçoit un [FailureHandler], une erreur *définitive* (qu'aucun bloc englobant ne va
+ * absorber, voir [BlockRunner.setHandlesChildErrors]) ne remonte pas tout de suite : le moteur émet
+ * `StepFailed(resumable = true)` puis **attend** la décision du gestionnaire, sans rien dépiler. Sur
+ * [FailureDecision.RESUME] il relance le service de l'étape au même endroit (paramètres re-résolus, variables
+ * courantes) ; une boucle, un `retry` ou un `match` en cours gardent donc tout leur état. Sur [FailureDecision.STOP]
+ * l'échec remonte comme d'habitude. Sans gestionnaire, rien ne change.
  */
 class ActivityEngine @Inject constructor(
     private val registry: ServiceRegistry,
@@ -53,12 +60,13 @@ class ActivityEngine @Inject constructor(
             .distinct()
             .filterNot(permissions::isGranted)
 
-    fun run(activity: Activity): Flow<ExecutionEvent> = flow {
+    /** @param onFailure décide quoi faire d'un échec définitif (reprendre / arrêter) ; `null` : arrêt à la première erreur. */
+    fun run(activity: Activity, onFailure: FailureHandler? = null): Flow<ExecutionEvent> = flow {
         val variables = activity.variables.associate { it.name to it.value }.toMutableMap()
-        val startedAt = clock.millis() // identifie le run (clé de persistance du service BI)
+        val startedAt = clock.millis() // identifie le run (clé de persistance du service BI) ; conservé en cas de reprise
         emit(ExecutionEvent.Started(StepTree.count(activity.steps)))
 
-        val result = Execution(activity, variables, startedAt) { emit(it) }.runSteps(activity.steps)
+        val result = Execution(activity, variables, startedAt, onFailure) { emit(it) }.runSteps(activity.steps)
         emit(ExecutionEvent.Finished(success = result is Outcome.Completed))
     }
 
@@ -72,8 +80,15 @@ class ActivityEngine @Inject constructor(
         private val activity: Activity,
         private val variables: MutableMap<String, String>,
         private val startedAt: Long,
+        private val onFailure: FailureHandler?,
         private val emit: suspend (ExecutionEvent) -> Unit,
     ) {
+        /**
+         * Blocs des étapes **en cours d'exécution**, de la racine à la plus profonde (pile). Sert à savoir, au moment
+         * d'un échec, si un bloc englobant va l'absorber (voir [BlockRunner.setHandlesChildErrors]).
+         */
+        private val running = ArrayList<BlockRunnerImpl>()
+
         suspend fun runSteps(steps: List<ServiceCall>): Outcome {
             var lastOutput: String? = null
             for (step in steps) {
@@ -86,21 +101,36 @@ class ActivityEngine @Inject constructor(
         }
 
         private suspend fun runStep(step: ServiceCall): Outcome {
-            emit(ExecutionEvent.StepStarted(step.id, step.serviceId))
             val block = BlockRunnerImpl(step)
-            return when (val result = executeStep(step, block)) {
-                is ServiceResult.Success -> {
-                    variables.putAll(result.variables) // service `set` : appliqué seulement ici, donc jamais à moitié
-                    val target = step.outputVariable?.takeIf { it.isNotBlank() }
-                    if (target != null && result.output != null) variables[target] = result.output
-                    emit(ExecutionEvent.StepSucceeded(step.id, result.output))
-                    Outcome.Completed(result.output)
+            running += block
+            try {
+                while (true) { // une seule passe, sauf si l'utilisateur demande de reprendre l'étape en échec
+                    emit(ExecutionEvent.StepStarted(step.id, step.serviceId))
+                    when (val result = executeStep(step, block)) {
+                        is ServiceResult.Success -> {
+                            variables.putAll(result.variables) // service `set` : appliqué seulement ici, donc jamais à moitié
+                            val target = step.outputVariable?.takeIf { it.isNotBlank() }
+                            if (target != null && result.output != null) variables[target] = result.output
+                            emit(ExecutionEvent.StepSucceeded(step.id, result.output))
+                            return Outcome.Completed(result.output)
+                        }
+                        is ServiceResult.Failure -> {
+                            // « nested » : la même instance d'erreur a été relancée depuis une étape imbriquée.
+                            val nested = result.error === block.childError
+                            // Reprise proposée seulement pour l'erreur d'origine (pas ses échos en cascade) et si aucun
+                            // bloc englobant ne va la traiter lui-même (retry qui a encore des tentatives).
+                            val handler = onFailure.takeIf { !nested && running.none { it !== block && it.handlesChildErrors } }
+                            emit(ExecutionEvent.StepFailed(step.id, result.error, nested, resumable = handler != null))
+                            if (handler != null && handler.onFailure(StepFailure(step, result.error)) == FailureDecision.RESUME) {
+                                block.childError = null
+                                continue // relance le service de l'étape ; tout ce qui l'entoure est resté en l'état
+                            }
+                            return Outcome.Failed(result.error)
+                        }
+                    }
                 }
-                is ServiceResult.Failure -> {
-                    // « nested » : la même instance d'erreur a été relancée depuis une étape imbriquée.
-                    emit(ExecutionEvent.StepFailed(step.id, result.error, nested = result.error === block.childError))
-                    Outcome.Failed(result.error)
-                }
+            } finally {
+                running.removeAt(running.lastIndex)
             }
         }
 
@@ -156,6 +186,14 @@ class ActivityEngine @Inject constructor(
         private inner class BlockRunnerImpl(private val step: ServiceCall) : BlockRunner {
             /** Erreur relancée depuis une étape imbriquée (pour marquer l'échec « en cascade »). */
             var childError: NextException? = null
+
+            /** Vrai tant que le bloc déclare qu'il va traiter lui-même les erreurs de ses étapes (voir [setHandlesChildErrors]). */
+            var handlesChildErrors: Boolean = false
+                private set
+
+            override fun setHandlesChildErrors(handles: Boolean) {
+                handlesChildErrors = handles
+            }
 
             override fun hasSteps(slot: String): Boolean = step.slots[slot].orEmpty().isNotEmpty()
 

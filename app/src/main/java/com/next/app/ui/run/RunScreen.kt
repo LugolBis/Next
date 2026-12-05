@@ -9,20 +9,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -114,6 +118,15 @@ fun RunScreen(onBack: () -> Unit, viewModel: RunViewModel = hiltViewModel()) {
                 if (state.busyElsewhere) Hint("Une autre activity est en cours d'exécution : arrêtez-la (notification ou écran de cette activity) avant de lancer celle-ci.")
                 state.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
 
+                if (state.awaitingResume) {
+                    Text(
+                        "L'activity est en pause sur une erreur. Corrigez la cause si besoin (micro, voix, connexion…), " +
+                            "puis touchez « Reprendre ici » sur l'étape en échec — ou arrêtez l'activity.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
                 if (state.permissionDenied) {
                     OutlinedButton(onClick = {
                         context.startActivity(
@@ -138,7 +151,7 @@ fun RunScreen(onBack: () -> Unit, viewModel: RunViewModel = hiltViewModel()) {
                 }
 
                 LazyColumn {
-                    items(state.steps, key = { it.id }) { row -> RunRow(row) }
+                    items(state.steps, key = { it.id }) { row -> RunRow(row, onResume = viewModel::resume) }
                 }
             }
         }
@@ -151,7 +164,7 @@ private fun Hint(text: String) {
 }
 
 @Composable
-private fun RunRow(row: StepState) {
+private fun RunRow(row: StepState, onResume: () -> Unit) {
     BlockRails(row.depth) {
         if (row.kind == RowKind.SLOT) {
             Text(
@@ -177,6 +190,14 @@ private fun RunRow(row: StepState) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (row.status == StepStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                             )
+                        }
+                        if (row.resumable) {
+                            // Relance le service de cette étape puis poursuit l'activity là où elle s'est arrêtée.
+                            FilledTonalButton(onClick = onResume, modifier = Modifier.padding(top = 8.dp)) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Reprendre ici")
+                            }
                         }
                     }
                 }
