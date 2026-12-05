@@ -19,6 +19,10 @@ une variable de même nom.
 
 Sortie : le nombre de tentatives réellement effectuées (utile pour logguer ou vérifier qu'un retry a eu lieu).
 
+Reprise manuelle : seule l'erreur de la **dernière** tentative est proposée à la reprise (voir
+[BlockRunner.setHandlesChildErrors]). Si l'utilisateur relance l'étape et qu'elle réussit, le body se poursuit
+normalement dans cette même tentative ; une nouvelle erreur reste définitive (il n'y a plus de tentative).
+
 Une pause (au moins 1 ms) sépare les tentatives, pour les mêmes raisons que dans `loop` : éviter de figer le
 thread principal et laisser la coroutine céder / être annulée.
 
