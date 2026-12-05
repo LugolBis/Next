@@ -94,6 +94,79 @@ class DownloadableResource(
     val download: suspend (onProgress: (Int) -> Unit) -> DownloadOutcome,
 )
 
+/**
+ * Problème rencontré par un service en contrôlant les ressources d'une étape ([NextService.optionalDownloads]).
+ * L'éditeur l'affiche **en rouge** dans la pop-up d'enregistrement ; il n'empêche jamais d'enregistrer.
+ *
+ * @property kind nature du problème : décide de ce que l'utilisateur peut faire (voir [Kind] et [retryable]).
+ * @property message texte affiché à l'utilisateur : ce qui s'est passé et, si possible, comment y remédier.
+ * @property code identifiant technique **stable** (ex. `listener.check_timeout`), pour différencier deux erreurs de
+ *   même [kind] sans analyser le message ; affiché sous le message.
+ * @property param nom du paramètre de l'étape à corriger, pour [Kind.INVALID_PARAMETER].
+ * @property cause exception d'origine, conservée pour le diagnostic (non affichée).
+ */
+class DownloadCheckError(
+    val kind: Kind,
+    val message: String,
+    val code: String? = null,
+    val param: String? = null,
+    val cause: Throwable? = null,
+) {
+    enum class Kind {
+        /** Un paramètre de l'étape est invalide : à corriger dans l'éditeur (« Corriger »). */
+        INVALID_PARAMETER,
+        /** Fonction ou service système absent, trop ancien ou non autorisé sur cet appareil : réessayer n'y changera rien. */
+        UNAVAILABLE,
+        /** Le contrôle a échoué ou expiré, sans doute temporairement : « Réessayer » relance le contrôle. */
+        CHECK_FAILED,
+        /** Exception imprévue levée par le service : « Réessayer » relance le contrôle. */
+        UNEXPECTED,
+    }
+
+    /** Vrai si relancer le contrôle peut suffire à faire disparaître l'erreur. */
+    val retryable: Boolean get() = kind == Kind.CHECK_FAILED || kind == Kind.UNEXPECTED
+
+    companion object {
+        /**
+         * Erreur correspondant à une exception levée pendant un contrôle. Utilisée par l'éditeur pour toute exception
+         * qui s'échappe de [NextService.optionalDownloads], et réutilisable par les services.
+         */
+        fun from(e: Throwable): DownloadCheckError = when (e) {
+            is InvalidParameterException ->
+                DownloadCheckError(Kind.INVALID_PARAMETER, e.message.orEmpty(), param = e.param, cause = e)
+            is ServiceUnavailableException, is PermissionDeniedException ->
+                DownloadCheckError(Kind.UNAVAILABLE, e.message.orEmpty(), cause = e)
+            is ServiceTimeoutException ->
+                DownloadCheckError(Kind.CHECK_FAILED, e.message.orEmpty(), cause = e)
+            else ->
+                DownloadCheckError(
+                    Kind.UNEXPECTED,
+                    "Erreur inattendue pendant le contrôle : ${e.message ?: e::class.simpleName}",
+                    cause = e,
+                )
+        }
+    }
+}
+
+/**
+ * Résultat de [NextService.optionalDownloads] pour une étape : les ressources à proposer **et/ou** les problèmes
+ * rencontrés (les deux peuvent coexister : un service qui contrôle plusieurs ressources peut en réussir une et échouer
+ * sur l'autre).
+ */
+class DownloadCheck(
+    val resources: List<DownloadableResource> = emptyList(),
+    val errors: List<DownloadCheckError> = emptyList(),
+) {
+    companion object {
+        /** Rien à télécharger, aucun problème : le défaut de [NextService.optionalDownloads]. */
+        val NONE = DownloadCheck()
+
+        fun of(vararg resources: DownloadableResource) = DownloadCheck(resources = resources.toList())
+
+        fun failed(vararg errors: DownloadCheckError) = DownloadCheck(errors = errors.toList())
+    }
+}
+
 /** Résultat d'une vérification statique propre à un service ([NextService.validate]). */
 data class StepCheck(val message: String, val warning: Boolean = false)
 

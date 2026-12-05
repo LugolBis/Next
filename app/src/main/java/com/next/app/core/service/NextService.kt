@@ -60,22 +60,32 @@ interface NextService {
     fun definedVariables(call: ServiceCall): Set<String> = emptySet()
 
     /**
-     * **Optionnel** — ressources téléchargeables **manquantes** dont l'étape [call] a besoin pour fonctionner (ex. le
+     * **Optionnel** — contrôle les ressources téléchargeables dont l'étape [call] a besoin pour fonctionner (ex. le
      * pack de langue hors-ligne du `listener`). Au clic sur « Enregistrer », l'éditeur interroge chaque étape de
-     * l'activity ; si au moins une ressource revient, il ouvre une pop-up proposant de les télécharger.
+     * l'activity ; si le résultat contient au moins une ressource **ou** une erreur, il ouvre une pop-up : les
+     * ressources y sont proposées au téléchargement, les erreurs affichées en rouge.
      *
-     * Par défaut : aucune. Un service qui n'a rien à télécharger n'a **rien à implémenter** ; l'éditeur ne connaît
-     * aucun service en particulier. Pour en proposer une, renvoyer une [DownloadableResource] (uniquement si elle est
-     * réellement absente **et** téléchargeable : ne jamais proposer ce que [DownloadableResource.download] ne saura
-     * pas obtenir).
+     * Par défaut : [DownloadCheck.NONE]. Un service qui n'a rien à télécharger n'a **rien à implémenter** ; l'éditeur
+     * ne connaît aucun service en particulier.
      *
-     * Contraintes : doit être rapide (le bouton « Enregistrer » attend la réponse), ne rien télécharger lui-même, et
-     * renvoyer une liste vide quand la réponse est inconnue (le contrôle ne doit jamais empêcher d'enregistrer).
+     * Que renvoyer :
+     *  - une [DownloadableResource] seulement si elle est réellement absente **et** téléchargeable (ne jamais
+     *    proposer ce que [DownloadableResource.download] ne saura pas obtenir) ;
+     *  - une [DownloadCheckError] quand quelque chose cloche **et que l'utilisateur peut agir** : choisir le bon
+     *    [DownloadCheckError.kind], un [DownloadCheckError.code] stable et, pour un paramètre invalide, son nom dans
+     *    [DownloadCheckError.param] ;
+     *  - [DownloadCheck.NONE] quand il n'y a rien à dire : ressource déjà installée, contrôle sans objet sur cet
+     *    appareil, ou réponse inconnue à l'édition (ex. paramètre qui dépend de la sortie d'une autre étape).
+     *
+     * Une exception qui s'échappe est convertie par l'éditeur en [DownloadCheckError] (voir
+     * [DownloadCheckError.from]) ; elle n'est jamais avalée. Aucune erreur n'empêche d'enregistrer.
+     *
+     * Contraintes : doit être rapide (le bouton « Enregistrer » attend la réponse, prévoir un délai maximal) et ne
+     * rien télécharger lui-même. Peut être rappelée telle quelle si l'utilisateur choisit « Réessayer ».
      *
      * @param globals variables globales de l'activity (nom → valeur), pour résoudre un paramètre du type `$LANGUE`.
-     *   Un paramètre qui dépend de la sortie d'une autre étape n'est pas connu à l'édition : renvoyer alors une liste vide.
      */
-    suspend fun optionalDownloads(call: ServiceCall, globals: Map<String, String>): List<DownloadableResource> = emptyList()
+    suspend fun optionalDownloads(call: ServiceCall, globals: Map<String, String>): DownloadCheck = DownloadCheck.NONE
 
     /**
      * Exécute le service. Fonction `suspend` : doit être **annulable** (respecter la coopération
