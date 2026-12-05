@@ -65,6 +65,35 @@ data class SlotSpec(
     val accepts: Set<String>? = null,
 )
 
+/** Issue d'un téléchargement de ressource ([DownloadableResource.download]). */
+enum class DownloadOutcome {
+    /** La ressource est installée et utilisable. */
+    COMPLETED,
+    /** Le système a planifié le téléchargement (ex. attente du Wi-Fi) : il se poursuit sans l'application. */
+    SCHEDULED,
+}
+
+/**
+ * Ressource téléchargeable dont une étape a besoin et qui **manque** sur l'appareil (ex. le pack de langue de
+ * reconnaissance vocale du `listener`). Renvoyée par [NextService.optionalDownloads] ; l'éditeur la propose à
+ * l'utilisateur dans une pop-up, puis appelle [download].
+ *
+ * @property key identifiant stable de la ressource : deux étapes qui réclament la même ressource renvoient la même
+ *   clé et ne sont proposées qu'une fois (ex. `listener:language:fr-FR`).
+ * @property title libellé affiché dans la pop-up.
+ * @property description précision facultative (usage, taille…).
+ * @property download lance le téléchargement et **suspend jusqu'à son issue**. [download] reçoit un rappel de
+ *   progression (0..100) à appeler autant que possible ; la fonction doit être annulable (l'annulation interrompt
+ *   le téléchargement et libère les ressources système) et lancer une [NextException] en cas d'échec, dont le
+ *   message est affiché à l'utilisateur.
+ */
+class DownloadableResource(
+    val key: String,
+    val title: String,
+    val description: String = "",
+    val download: suspend (onProgress: (Int) -> Unit) -> DownloadOutcome,
+)
+
 /** Résultat d'une vérification statique propre à un service ([NextService.validate]). */
 data class StepCheck(val message: String, val warning: Boolean = false)
 

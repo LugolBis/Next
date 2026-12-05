@@ -43,6 +43,7 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -130,7 +131,12 @@ fun ActivityEditorScreen(
                 navigationIcon = {
                     IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                 },
-                actions = { TextButton(onClick = viewModel::save) { Text("Enregistrer") } },
+                actions = {
+                    TextButton(
+                        onClick = viewModel::save,
+                        enabled = !state.checkingDownloads && state.downloadPrompt == null,
+                    ) { Text("Enregistrer") }
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -242,6 +248,99 @@ fun ActivityEditorScreen(
                     }
                 }
             }
+        }
+    }
+
+    // Ouverte par « Enregistrer » quand un service de l'activity réclame une ressource absente de l'appareil.
+    state.downloadPrompt?.let { prompt ->
+        DownloadPromptDialog(
+            prompt = prompt,
+            onDownload = viewModel::startDownloads,
+            onSaveAnyway = viewModel::saveAnyway,
+            onCancel = viewModel::dismissDownloadPrompt,
+        )
+    }
+}
+
+/**
+ * Pop-up « ressources à télécharger », en trois temps :
+ *  - **proposition** : « Télécharger » lance les téléchargements, « Plus tard » enregistre sans ;
+ *  - **en cours** : une barre par ressource, « Annuler » interrompt et revient à l'éditeur (rien n'est enregistré) ;
+ *  - **terminé avec réserve** : échec (→ « Réessayer » ou « Enregistrer quand même ») ou téléchargement planifié par le
+ *    système (→ « Enregistrer »). Quand tout est installé, l'enregistrement se termine tout seul.
+ * Fermer la pop-up (retour, clic à côté) annule l'enregistrement, sauf pendant un téléchargement.
+ */
+@Composable
+private fun DownloadPromptDialog(
+    prompt: DownloadPrompt,
+    onDownload: () -> Unit,
+    onSaveAnyway: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val untouched = prompt.items.all { it.status is DownloadStatus.Pending }
+    val failed = prompt.items.any { it.status is DownloadStatus.Failed }
+
+    AlertDialog(
+        onDismissRequest = { if (!prompt.running) onCancel() },
+        title = { Text("Ressources à télécharger") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (untouched) {
+                    Text("Cette activity utilise des ressources qui ne sont pas encore installées sur cet appareil. Les télécharger maintenant ?")
+                }
+                prompt.items.forEach { DownloadItemRow(it) }
+            }
+        },
+        confirmButton = {
+            when {
+                prompt.running -> Unit
+                untouched -> TextButton(onClick = onDownload) { Text("Télécharger") }
+                failed -> TextButton(onClick = onDownload) { Text("Réessayer") }
+                else -> TextButton(onClick = onSaveAnyway) { Text("Enregistrer") }
+            }
+        },
+        dismissButton = {
+            when {
+                prompt.running -> TextButton(onClick = onCancel) { Text("Annuler") }
+                untouched -> TextButton(onClick = onSaveAnyway) { Text("Plus tard") }
+                failed -> TextButton(onClick = onSaveAnyway) { Text("Enregistrer quand même") }
+                else -> Unit
+            }
+        },
+    )
+}
+
+@Composable
+private fun DownloadItemRow(item: DownloadItem) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(item.title, style = MaterialTheme.typography.titleSmall)
+        if (item.description.isNotBlank()) {
+            Text(item.description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        when (val status = item.status) {
+            is DownloadStatus.Pending -> Unit
+            is DownloadStatus.Downloading -> {
+                val percent = status.percent
+                if (percent == null) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else {
+                    LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                }
+                Text(
+                    if (percent == null) "Téléchargement…" else "Téléchargement… $percent %",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            is DownloadStatus.Done ->
+                Text("✓ Installé", style = MaterialTheme.typography.bodySmall, color = colors.primary)
+            is DownloadStatus.Scheduled ->
+                Text(
+                    "Téléchargement planifié : il démarrera dès que les conditions le permettent (ex. connexion Wi-Fi).",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            is DownloadStatus.Failed ->
+                Text(status.message, style = MaterialTheme.typography.bodySmall, color = colors.error)
         }
     }
 }
