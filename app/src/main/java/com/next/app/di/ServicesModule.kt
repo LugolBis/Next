@@ -13,6 +13,7 @@ import com.next.app.services.SetService
 import com.next.app.services.SpeakerService
 import com.next.app.services.WaitService
 import com.next.app.services.VibrateService
+import com.next.app.services.RetryService
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn

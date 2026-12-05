@@ -4,8 +4,8 @@ import com.next.app.core.engine.VariableResolver
 import com.next.app.core.model.ServiceCall
 import com.next.app.core.service.ExecutionContext
 import com.next.app.core.service.InvalidParameterException
-import com.next.app.core.service.NextException
 import com.next.app.core.service.NextService
+import com.next.app.core.service.NextException
 import com.next.app.core.service.ParamSpec
 import com.next.app.core.service.ParamType
 import com.next.app.core.service.ServiceParams
