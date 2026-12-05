@@ -38,4 +38,5 @@ abstract class ServicesModule {
     @Binds @IntoSet abstract fun setService(impl: SetService): NextService
     @Binds @IntoSet abstract fun matchService(impl: MatchService): NextService
     @Binds @IntoSet abstract fun caseService(impl: CaseService): NextService
+    @Binds @IntoSet abstract fun retryService(impl: RetryService): NextService
 }
