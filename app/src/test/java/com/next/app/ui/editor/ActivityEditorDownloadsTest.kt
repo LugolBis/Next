@@ -3,12 +3,18 @@ package com.next.app.ui.editor
 import androidx.lifecycle.SavedStateHandle
 import com.next.app.core.model.ServiceCall
 import com.next.app.core.registry.ServiceRegistry
+import com.next.app.core.service.DownloadCheck
+import com.next.app.core.service.DownloadCheckError
+import com.next.app.core.service.DownloadCheckError.Kind
 import com.next.app.core.service.DownloadOutcome
 import com.next.app.core.service.DownloadableResource
 import com.next.app.core.service.ExecutionContext
+import com.next.app.core.service.InvalidParameterException
 import com.next.app.core.service.NextService
+import com.next.app.core.service.PermissionDeniedException
 import com.next.app.core.service.ServiceParams
 import com.next.app.core.service.ServiceResult
+import com.next.app.core.service.ServiceTimeoutException
 import com.next.app.core.service.ServiceUnavailableException
 import com.next.app.testutil.InMemoryActivityRepository
 import com.next.app.ui.navigation.NEW_ACTIVITY_ID
@@ -35,15 +41,15 @@ private class PlainService : NextService {
     override suspend fun execute(context: ExecutionContext, params: ServiceParams): ServiceResult = ServiceResult.Success()
 }
 
-/** Un service qui propose les ressources calculées par [offers] (appelée pour chaque étape). */
+/** Un service dont le contrôle est entièrement piloté par [check] (appelé pour chaque étape). */
 private class OfferingService(
-    private val offers: (ServiceCall, Map<String, String>) -> List<DownloadableResource>,
+    private val check: (ServiceCall, Map<String, String>) -> DownloadCheck,
 ) : NextService {
     override val id = "offering"
     override val displayName = "Offering"
     override val description = ""
     override suspend fun execute(context: ExecutionContext, params: ServiceParams): ServiceResult = ServiceResult.Success()
-    override suspend fun optionalDownloads(call: ServiceCall, globals: Map<String, String>) = offers(call, globals)
+    override suspend fun optionalDownloads(call: ServiceCall, globals: Map<String, String>) = check(call, globals)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -62,6 +68,13 @@ class ActivityEditorDownloadsTest {
             outcome()
         }
 
+    private fun problem(
+        kind: Kind = Kind.INVALID_PARAMETER,
+        message: String = "Langue invalide",
+        code: String? = "listener.language_invalid",
+        param: String? = "language",
+    ) = DownloadCheckError(kind = kind, message = message, code = code, param = param)
+
     /** Éditeur avec une étape par identifiant de [steps] et le nom « Test » (donc enregistrable). */
     private fun editor(vararg services: NextService, steps: List<String>): ActivityEditorViewModel {
         val viewModel = ActivityEditorViewModel(
@@ -74,11 +87,40 @@ class ActivityEditorDownloadsTest {
         return viewModel
     }
 
+    private fun offering(check: (ServiceCall, Map<String, String>) -> DownloadCheck) =
+        editor(OfferingService(check), steps = listOf("offering"))
+
     private suspend fun ActivityEditorViewModel.isPersisted() = repository.get(state.value.draft.id) != null
 
-    @Test fun `un service qui n'implemente pas optionalDownloads n'en propose aucune`() = runTest {
-        assertTrue(PlainService().optionalDownloads(ServiceCall(serviceId = "plain"), emptyMap()).isEmpty())
+    // --- Contrat par défaut ---------------------------------------------------------------------------------------
+
+    @Test fun `un service qui n'implemente pas optionalDownloads ne signale rien`() = runTest {
+        val check = PlainService().optionalDownloads(ServiceCall(serviceId = "plain"), emptyMap())
+        assertTrue(check.resources.isEmpty())
+        assertTrue(check.errors.isEmpty())
     }
+
+    @Test fun `une exception de controle est convertie en erreur differenciee`() {
+        val invalid = DownloadCheckError.from(InvalidParameterException("language", "vide"))
+        assertEquals(Kind.INVALID_PARAMETER, invalid.kind)
+        assertEquals("language", invalid.param)
+        assertFalse(invalid.retryable)
+
+        assertEquals(Kind.UNAVAILABLE, DownloadCheckError.from(ServiceUnavailableException("absent")).kind)
+        assertEquals(Kind.UNAVAILABLE, DownloadCheckError.from(PermissionDeniedException("RECORD_AUDIO")).kind)
+        assertFalse(DownloadCheckError.from(ServiceUnavailableException("absent")).retryable)
+
+        val timeout = DownloadCheckError.from(ServiceTimeoutException("trop lent"))
+        assertEquals(Kind.CHECK_FAILED, timeout.kind)
+        assertTrue(timeout.retryable)
+
+        val unexpected = DownloadCheckError.from(IllegalStateException("boum"))
+        assertEquals(Kind.UNEXPECTED, unexpected.kind)
+        assertTrue(unexpected.retryable)
+        assertTrue(unexpected.message.contains("boum"))
+    }
+
+    // --- Ressources à télécharger ---------------------------------------------------------------------------------
 
     @Test fun `sans ressource manquante Enregistrer enregistre directement`() = runTest {
         val viewModel = editor(PlainService(), steps = listOf("plain"))
@@ -91,12 +133,13 @@ class ActivityEditorDownloadsTest {
     }
 
     @Test fun `une ressource manquante ouvre la pop-up et n'enregistre pas encore`() = runTest {
-        val viewModel = editor(OfferingService { _, _ -> listOf(pack()) }, steps = listOf("offering"))
+        val viewModel = offering { _, _ -> DownloadCheck.of(pack()) }
         viewModel.save()
 
         val prompt = viewModel.state.value.downloadPrompt
         assertNotNull(prompt)
         assertEquals(listOf("pack:fr"), prompt!!.items.map { it.key })
+        assertTrue(prompt.issues.isEmpty())
         assertFalse(viewModel.state.value.saved)
         assertFalse(viewModel.state.value.checkingDownloads)
         assertFalse(viewModel.isPersisted())
@@ -104,7 +147,7 @@ class ActivityEditorDownloadsTest {
     }
 
     @Test fun `la meme ressource reclamee par deux etapes n'est proposee qu'une fois`() = runTest {
-        val viewModel = editor(OfferingService { _, _ -> listOf(pack()) }, steps = listOf("offering", "offering"))
+        val viewModel = editor(OfferingService { _, _ -> DownloadCheck.of(pack()) }, steps = listOf("offering", "offering"))
         viewModel.save()
 
         assertEquals(1, viewModel.state.value.downloadPrompt!!.items.size)
@@ -112,7 +155,7 @@ class ActivityEditorDownloadsTest {
 
     @Test fun `le service recoit les variables globales de l'activity`() = runTest {
         var received: Map<String, String>? = null
-        val viewModel = editor(OfferingService { _, globals -> received = globals; emptyList() }, steps = listOf("offering"))
+        val viewModel = offering { _, globals -> received = globals; DownloadCheck.NONE }
         viewModel.addVariable()
         viewModel.updateVariable(0, "LANG", "fr-FR")
         viewModel.save()
@@ -121,7 +164,7 @@ class ActivityEditorDownloadsTest {
     }
 
     @Test fun `un telechargement reussi enregistre et ferme la pop-up`() = runTest {
-        val viewModel = editor(OfferingService { _, _ -> listOf(pack()) }, steps = listOf("offering"))
+        val viewModel = offering { _, _ -> DownloadCheck.of(pack()) }
         viewModel.save()
         viewModel.startDownloads()
 
@@ -132,7 +175,7 @@ class ActivityEditorDownloadsTest {
     }
 
     @Test fun `Plus tard enregistre sans rien telecharger`() = runTest {
-        val viewModel = editor(OfferingService { _, _ -> listOf(pack()) }, steps = listOf("offering"))
+        val viewModel = offering { _, _ -> DownloadCheck.of(pack()) }
         viewModel.save()
         viewModel.saveAnyway()
 
@@ -141,10 +184,10 @@ class ActivityEditorDownloadsTest {
         assertTrue(viewModel.isPersisted())
     }
 
-    @Test fun `un echec garde la pop-up ouverte puis Reessayer aboutit`() = runTest {
+    @Test fun `un echec de telechargement garde la pop-up ouverte puis Reessayer aboutit`() = runTest {
         var fail = true
         val flaky = pack { if (fail) throw ServiceUnavailableException("Réseau indisponible") else DownloadOutcome.COMPLETED }
-        val viewModel = editor(OfferingService { _, _ -> listOf(flaky) }, steps = listOf("offering"))
+        val viewModel = offering { _, _ -> DownloadCheck.of(flaky) }
         viewModel.save()
         viewModel.startDownloads()
 
@@ -154,7 +197,7 @@ class ActivityEditorDownloadsTest {
         assertFalse(viewModel.state.value.saved)
 
         fail = false
-        viewModel.startDownloads()
+        viewModel.retry() // des téléchargements ont échoué : Réessayer les relance
 
         assertEquals(2, downloads)
         assertTrue(viewModel.state.value.saved)
@@ -162,7 +205,7 @@ class ActivityEditorDownloadsTest {
 
     @Test fun `apres un echec Enregistrer quand meme enregistre`() = runTest {
         val broken = pack { throw ServiceUnavailableException("Réseau indisponible") }
-        val viewModel = editor(OfferingService { _, _ -> listOf(broken) }, steps = listOf("offering"))
+        val viewModel = offering { _, _ -> DownloadCheck.of(broken) }
         viewModel.save()
         viewModel.startDownloads()
         viewModel.saveAnyway()
@@ -172,7 +215,7 @@ class ActivityEditorDownloadsTest {
     }
 
     @Test fun `un telechargement planifie laisse la pop-up ouverte jusqu'a Enregistrer`() = runTest {
-        val viewModel = editor(OfferingService { _, _ -> listOf(pack { DownloadOutcome.SCHEDULED }) }, steps = listOf("offering"))
+        val viewModel = offering { _, _ -> DownloadCheck.of(pack { DownloadOutcome.SCHEDULED }) }
         viewModel.save()
         viewModel.startDownloads()
 
@@ -184,7 +227,7 @@ class ActivityEditorDownloadsTest {
     }
 
     @Test fun `fermer la pop-up n'enregistre rien et un nouveau clic la rouvre`() = runTest {
-        val viewModel = editor(OfferingService { _, _ -> listOf(pack()) }, steps = listOf("offering"))
+        val viewModel = offering { _, _ -> DownloadCheck.of(pack()) }
         viewModel.save()
         viewModel.dismissDownloadPrompt()
 
@@ -196,11 +239,120 @@ class ActivityEditorDownloadsTest {
         assertNotNull(viewModel.state.value.downloadPrompt)
     }
 
-    @Test fun `un controle qui plante n'empeche pas d'enregistrer`() = runTest {
-        val viewModel = editor(OfferingService { _, _ -> error("boum") }, steps = listOf("offering"))
+    // --- Erreurs du contrôle --------------------------------------------------------------------------------------
+
+    @Test fun `une erreur de controle ouvre la pop-up avec son detail et n'enregistre pas`() = runTest {
+        val viewModel = offering { _, _ -> DownloadCheck.failed(problem()) }
         viewModel.save()
 
+        val prompt = viewModel.state.value.downloadPrompt
+        assertNotNull(prompt)
+        assertTrue(prompt!!.items.isEmpty())
+        val issue = prompt.issues.single()
+        assertEquals("Offering", issue.source) // nom du service
+        assertEquals(Kind.INVALID_PARAMETER, issue.error.kind)
+        assertEquals("listener.language_invalid", issue.error.code)
+        assertEquals("language", issue.error.param)
+        assertEquals("Langue invalide", issue.error.message)
+        assertFalse(viewModel.state.value.saved)
+        assertFalse(viewModel.isPersisted())
+    }
+
+    @Test fun `une erreur n'empeche jamais d'enregistrer`() = runTest {
+        val viewModel = offering { _, _ -> DownloadCheck.failed(problem()) }
+        viewModel.save()
+        viewModel.saveAnyway()
+
+        assertTrue(viewModel.state.value.saved)
+        assertTrue(viewModel.isPersisted())
+    }
+
+    @Test fun `Corriger ferme la pop-up sans enregistrer`() = runTest {
+        val viewModel = offering { _, _ -> DownloadCheck.failed(problem()) }
+        viewModel.save()
+        viewModel.dismissDownloadPrompt()
+
+        assertNull(viewModel.state.value.downloadPrompt)
+        assertFalse(viewModel.state.value.saved)
+    }
+
+    @Test fun `une exception levee par le service est affichee comme erreur et non avalee`() = runTest {
+        val viewModel = offering { _, _ -> error("boum") }
+        viewModel.save()
+
+        val issue = viewModel.state.value.downloadPrompt!!.issues.single()
+        assertEquals(Kind.UNEXPECTED, issue.error.kind)
+        assertTrue(issue.error.message.contains("boum"))
+        assertFalse(viewModel.state.value.saved)
+
+        viewModel.saveAnyway()
+        assertTrue(viewModel.state.value.saved)
+    }
+
+    @Test fun `ressources et erreurs coexistent dans la meme pop-up`() = runTest {
+        val viewModel = offering { _, _ -> DownloadCheck(listOf(pack()), listOf(problem(Kind.CHECK_FAILED, code = "x", param = null))) }
+        viewModel.save()
+
+        val prompt = viewModel.state.value.downloadPrompt!!
+        assertEquals(1, prompt.items.size)
+        assertEquals(1, prompt.issues.size)
+    }
+
+    @Test fun `des erreurs identiques sur plusieurs etapes ne sont affichees qu'une fois`() = runTest {
+        val viewModel = editor(OfferingService { _, _ -> DownloadCheck.failed(problem()) }, steps = listOf("offering", "offering"))
+        viewModel.save()
+
+        assertEquals(1, viewModel.state.value.downloadPrompt!!.issues.size)
+    }
+
+    @Test fun `Reessayer relance le controle et enregistre quand le probleme a disparu`() = runTest {
+        var calls = 0
+        val viewModel = offering { _, _ ->
+            calls++
+            if (calls == 1) DownloadCheck.failed(problem(Kind.CHECK_FAILED, "Pas de réponse", "listener.check_timeout", null))
+            else DownloadCheck.NONE
+        }
+        viewModel.save()
+        assertTrue(viewModel.state.value.downloadPrompt!!.issues.single().error.retryable)
+
+        viewModel.retry()
+
+        assertEquals(2, calls)
         assertTrue(viewModel.state.value.saved)
         assertNull(viewModel.state.value.downloadPrompt)
+    }
+
+    @Test fun `Reessayer remet a jour la pop-up si le probleme persiste`() = runTest {
+        var calls = 0
+        val viewModel = offering { _, _ ->
+            calls++
+            DownloadCheck.failed(problem(Kind.CHECK_FAILED, "Essai $calls", "listener.check_timeout", null))
+        }
+        viewModel.save()
+        viewModel.retry()
+
+        val prompt = viewModel.state.value.downloadPrompt!!
+        assertFalse(prompt.checking)
+        assertEquals("Essai 2", prompt.issues.single().error.message)
+        assertFalse(viewModel.state.value.saved)
+    }
+
+    @Test fun `telechargements termines mais erreur signalee n'enregistrent pas tout seuls`() = runTest {
+        var fixed = false
+        val viewModel = offering { _, _ ->
+            if (fixed) DownloadCheck.NONE
+            else DownloadCheck(listOf(pack()), listOf(problem(Kind.CHECK_FAILED, "Autre souci", "x", null)))
+        }
+        viewModel.save()
+        viewModel.startDownloads()
+
+        val prompt = viewModel.state.value.downloadPrompt!!
+        assertEquals(DownloadStatus.Done, prompt.items.single().status)
+        assertEquals(1, prompt.issues.size)
+        assertFalse(viewModel.state.value.saved)
+
+        fixed = true
+        viewModel.retry() // plus d'échec de téléchargement : relance le contrôle
+        assertTrue(viewModel.state.value.saved)
     }
 }
