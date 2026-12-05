@@ -12,6 +12,8 @@ import com.next.app.core.model.ServiceCall
 import com.next.app.core.model.StepTree
 import com.next.app.core.model.Variable
 import com.next.app.core.registry.ServiceRegistry
+import com.next.app.core.service.DownloadCheck
+import com.next.app.core.service.DownloadCheckError
 import com.next.app.core.service.DownloadOutcome
 import com.next.app.core.service.DownloadableResource
 import com.next.app.core.service.NextService
@@ -52,8 +54,22 @@ data class EditorState(
     val downloadPrompt: DownloadPrompt? = null,
 )
 
-/** Contenu de la pop-up proposée à l'enregistrement quand des services réclament des ressources absentes de l'appareil. */
-data class DownloadPrompt(val items: List<DownloadItem>, val running: Boolean = false)
+/**
+ * Contenu de la pop-up ouverte à l'enregistrement quand le contrôle des services trouve des ressources à télécharger
+ * ([items]) et/ou des problèmes à signaler ([issues], affichés en rouge).
+ *
+ * @property running un téléchargement est en cours.
+ * @property checking le contrôle est relancé (« Réessayer »).
+ */
+data class DownloadPrompt(
+    val items: List<DownloadItem>,
+    val issues: List<DownloadIssue> = emptyList(),
+    val running: Boolean = false,
+    val checking: Boolean = false,
+)
+
+/** Un problème remonté par le contrôle de [source] (nom du service) ; voir [DownloadCheckError]. */
+data class DownloadIssue(val source: String, val error: DownloadCheckError)
 
 /** Une ressource proposée (voir [DownloadableResource]) et l'avancement de son téléchargement. */
 data class DownloadItem(
@@ -215,12 +231,12 @@ class ActivityEditorViewModel @Inject constructor(
     // --- Sauvegarde ---
     private var pendingDraft: Activity? = null
     private var pendingResources: Map<String, DownloadableResource> = emptyMap()
-    private var downloadJob: Job? = null
+    private var workJob: Job? = null // contrôle ou téléchargements en cours
 
     /**
      * Clic sur « Enregistrer ». Après validation, interroge chaque service ([NextService.optionalDownloads]) : s'il
-     * manque des ressources, la pop-up [DownloadPrompt] s'ouvre et l'enregistrement attend le choix de l'utilisateur ;
-     * sinon l'activity est enregistrée aussitôt.
+     * revient des ressources à télécharger et/ou des erreurs, la pop-up [DownloadPrompt] s'ouvre et l'enregistrement
+     * attend le choix de l'utilisateur ; sinon l'activity est enregistrée aussitôt.
      */
     fun save() {
         val current = _state.value
@@ -232,24 +248,14 @@ class ActivityEditorViewModel @Inject constructor(
             return
         }
         _state.update { it.copy(checkingDownloads = true) }
-        viewModelScope.launch {
-            val missing = collectMissingDownloads(draft)
-            if (missing.isEmpty()) {
-                persist(draft)
-            } else {
-                pendingDraft = draft
-                pendingResources = missing.associateBy { it.key }
-                val prompt = DownloadPrompt(missing.map { DownloadItem(it.key, it.title, it.description) })
-                _state.update { it.copy(checkingDownloads = false, downloadPrompt = prompt) }
-            }
-        }
+        workJob = viewModelScope.launch { checkThenSaveOrPrompt(draft) }
     }
 
-    /** « Télécharger » / « Réessayer » : télécharge, l'une après l'autre, les ressources pas encore installées. */
+    /** « Télécharger » : télécharge, l'une après l'autre, les ressources pas encore installées. */
     fun startDownloads() {
         val prompt = _state.value.downloadPrompt ?: return
-        if (prompt.running) return
-        downloadJob = viewModelScope.launch {
+        if (prompt.running || prompt.checking) return
+        workJob = viewModelScope.launch {
             updatePrompt { it.copy(running = true) }
             for (item in prompt.items) {
                 if (item.status is DownloadStatus.Done || item.status is DownloadStatus.Scheduled) continue
@@ -271,43 +277,88 @@ class ActivityEditorViewModel @Inject constructor(
                 setItemStatus(item.key, status)
             }
             updatePrompt { it.copy(running = false) }
-            // Tout est installé : l'enregistrement demandé au départ peut aller à son terme. Sinon la pop-up reste
-            // ouverte et montre l'état de chaque ressource (échec → « Réessayer », planifié → « Enregistrer »).
-            if (_state.value.downloadPrompt?.items?.all { it.status is DownloadStatus.Done } == true) finishSave()
+            // Tout est installé et le contrôle n'a rien signalé : l'enregistrement demandé au départ va à son terme.
+            // Sinon la pop-up reste ouverte (échec → « Réessayer », problème → « Corriger », planifié → « Enregistrer »).
+            val finished = _state.value.downloadPrompt
+            if (finished != null && finished.issues.isEmpty() && finished.items.all { it.status is DownloadStatus.Done }) {
+                finishSave()
+            }
         }
+    }
+
+    /**
+     * « Réessayer » : relance les téléchargements en échec s'il y en a, sinon relance le **contrôle** (problème
+     * transitoire, ex. service de reconnaissance qui n'a pas répondu). Si le nouveau contrôle ne trouve plus rien,
+     * l'activity est enregistrée.
+     */
+    fun retry() {
+        val prompt = _state.value.downloadPrompt ?: return
+        if (prompt.running || prompt.checking) return
+        if (prompt.items.any { it.status is DownloadStatus.Failed }) {
+            startDownloads()
+            return
+        }
+        val draft = pendingDraft ?: return
+        updatePrompt { it.copy(checking = true) }
+        workJob = viewModelScope.launch { checkThenSaveOrPrompt(draft) }
     }
 
     /** « Plus tard » / « Enregistrer quand même » / « Enregistrer » : enregistre sans (ou sans attendre de) télécharger. */
     fun saveAnyway() {
-        downloadJob?.cancel()
+        workJob?.cancel()
         finishSave()
     }
 
-    /** Fermeture de la pop-up (retour, clic à côté, « Annuler ») : interrompt les téléchargements, n'enregistre rien. */
+    /** Fermeture de la pop-up (retour, clic à côté, « Annuler », « Corriger ») : interrompt tout, n'enregistre rien. */
     fun dismissDownloadPrompt() {
-        downloadJob?.cancel()
-        downloadJob = null
+        workJob?.cancel()
+        workJob = null
         pendingDraft = null
         pendingResources = emptyMap()
         _state.update { it.copy(downloadPrompt = null, checkingDownloads = false) }
     }
 
-    /** Ressources manquantes de toutes les étapes (blocs imbriqués compris), sans doublon de [DownloadableResource.key]. */
-    private suspend fun collectMissingDownloads(draft: Activity): List<DownloadableResource> {
+    /** Contrôle les ressources : tout va bien → enregistre ; sinon (ré)ouvre la pop-up avec le résultat. */
+    private suspend fun checkThenSaveOrPrompt(draft: Activity) {
+        val (resources, issues) = collectDownloadChecks(draft)
+        if (resources.isEmpty() && issues.isEmpty()) {
+            persist(draft)
+            return
+        }
+        pendingDraft = draft
+        pendingResources = resources.associateBy { it.key }
+        val prompt = DownloadPrompt(
+            items = resources.map { DownloadItem(it.key, it.title, it.description) },
+            issues = issues,
+        )
+        _state.update { it.copy(checkingDownloads = false, downloadPrompt = prompt) }
+    }
+
+    /**
+     * Résultat du contrôle de toutes les étapes (blocs imbriqués compris), sans doublon : mêmes ressources
+     * ([DownloadableResource.key]) ou mêmes problèmes (même service, nature, code, paramètre et message) regroupés.
+     * Une exception levée par un service devient une [DownloadCheckError] : elle n'est jamais avalée.
+     */
+    private suspend fun collectDownloadChecks(draft: Activity): Pair<List<DownloadableResource>, List<DownloadIssue>> {
         val globals = draft.variables.associate { it.name to it.value }
-        val found = LinkedHashMap<String, DownloadableResource>()
+        val resources = LinkedHashMap<String, DownloadableResource>()
+        val issues = LinkedHashMap<String, DownloadIssue>()
         for (step in StepTree.allSteps(draft.steps)) {
             val service = registry.find(step.serviceId) ?: continue
-            val offers = try {
+            val check = try {
                 service.optionalDownloads(step, globals)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emptyList<DownloadableResource>() // un contrôle en échec ne doit jamais empêcher d'enregistrer
+                DownloadCheck.failed(DownloadCheckError.from(e))
             }
-            offers.forEach { found.putIfAbsent(it.key, it) }
+            check.resources.forEach { resources.putIfAbsent(it.key, it) }
+            check.errors.forEach { error ->
+                val key = listOf(service.id, error.kind, error.code, error.param, error.message).joinToString("|")
+                issues.putIfAbsent(key, DownloadIssue(service.displayName, error))
+            }
         }
-        return found.values.toList()
+        return resources.values.toList() to issues.values.toList()
     }
 
     private fun finishSave() {
@@ -318,6 +369,7 @@ class ActivityEditorViewModel @Inject constructor(
 
     private suspend fun persist(draft: Activity) {
         repository.save(draft)
+        pendingDraft = null
         pendingResources = emptyMap()
         _state.update { it.copy(saved = true, checkingDownloads = false, downloadPrompt = null) }
     }

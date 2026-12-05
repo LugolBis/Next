@@ -256,6 +256,7 @@ fun ActivityEditorScreen(
         DownloadPromptDialog(
             prompt = prompt,
             onDownload = viewModel::startDownloads,
+            onRetry = viewModel::retry,
             onSaveAnyway = viewModel::saveAnyway,
             onCancel = viewModel::dismissDownloadPrompt,
         )
@@ -263,51 +264,88 @@ fun ActivityEditorScreen(
 }
 
 /**
- * Pop-up « ressources à télécharger », en trois temps :
- *  - **proposition** : « Télécharger » lance les téléchargements, « Plus tard » enregistre sans ;
- *  - **en cours** : une barre par ressource, « Annuler » interrompt et revient à l'éditeur (rien n'est enregistré) ;
- *  - **terminé avec réserve** : échec (→ « Réessayer » ou « Enregistrer quand même ») ou téléchargement planifié par le
- *    système (→ « Enregistrer »). Quand tout est installé, l'enregistrement se termine tout seul.
- * Fermer la pop-up (retour, clic à côté) annule l'enregistrement, sauf pendant un téléchargement.
+ * Pop-up ouverte par « Enregistrer » quand le contrôle des services trouve des ressources à télécharger et/ou des
+ * problèmes (affichés **en rouge**, sous les ressources). Boutons selon la situation :
+ *  - **proposition** (ressources pas encore demandées) : « Télécharger » / « Plus tard » (enregistre sans) ;
+ *  - **en cours** (téléchargement ou nouveau contrôle) : « Annuler » interrompt et revient à l'éditeur ;
+ *  - **échec de téléchargement ou problème passager** : « Réessayer » / « Enregistrer quand même » ;
+ *  - **problème que seul l'utilisateur peut corriger** (paramètre invalide, service absent) : « Corriger » revient
+ *    à l'éditeur, « Enregistrer quand même » passe outre ;
+ *  - **téléchargement planifié par le système** : « Enregistrer ».
+ * Quand tout est installé et que rien n'est signalé, l'enregistrement se termine tout seul. Fermer la pop-up
+ * (retour, clic à côté) annule l'enregistrement, sauf pendant une opération en cours.
  */
 @Composable
 private fun DownloadPromptDialog(
     prompt: DownloadPrompt,
     onDownload: () -> Unit,
+    onRetry: () -> Unit,
     onSaveAnyway: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val untouched = prompt.items.all { it.status is DownloadStatus.Pending }
-    val failed = prompt.items.any { it.status is DownloadStatus.Failed }
+    val busy = prompt.running || prompt.checking
+    val untouched = prompt.items.isNotEmpty() && prompt.items.all { it.status is DownloadStatus.Pending }
+    val failedDownload = prompt.items.any { it.status is DownloadStatus.Failed }
+    val retryable = failedDownload || prompt.issues.any { it.error.retryable }
 
     AlertDialog(
-        onDismissRequest = { if (!prompt.running) onCancel() },
-        title = { Text("Ressources à télécharger") },
+        onDismissRequest = { if (!busy) onCancel() },
+        title = { Text(if (prompt.items.isEmpty()) "Problème détecté" else "Ressources à télécharger") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (untouched) {
-                    Text("Cette activity utilise des ressources qui ne sont pas encore installées sur cet appareil. Les télécharger maintenant ?")
+                when {
+                    untouched ->
+                        Text("Cette activity utilise des ressources qui ne sont pas encore installées sur cet appareil. Les télécharger maintenant ?")
+                    prompt.items.isEmpty() ->
+                        Text("Le contrôle des ressources de cette activity a rencontré un problème. Vous pouvez quand même l'enregistrer.")
                 }
                 prompt.items.forEach { DownloadItemRow(it) }
+                if (prompt.checking) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Nouvelle vérification…", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    prompt.issues.forEach { DownloadIssueRow(it) }
+                }
             }
         },
         confirmButton = {
             when {
-                prompt.running -> Unit
+                busy -> Unit
                 untouched -> TextButton(onClick = onDownload) { Text("Télécharger") }
-                failed -> TextButton(onClick = onDownload) { Text("Réessayer") }
+                retryable -> TextButton(onClick = onRetry) { Text("Réessayer") }
+                prompt.issues.isNotEmpty() -> TextButton(onClick = onSaveAnyway) { Text("Enregistrer quand même") }
                 else -> TextButton(onClick = onSaveAnyway) { Text("Enregistrer") }
             }
         },
         dismissButton = {
             when {
-                prompt.running -> TextButton(onClick = onCancel) { Text("Annuler") }
+                busy -> TextButton(onClick = onCancel) { Text("Annuler") }
                 untouched -> TextButton(onClick = onSaveAnyway) { Text("Plus tard") }
-                failed -> TextButton(onClick = onSaveAnyway) { Text("Enregistrer quand même") }
+                retryable -> TextButton(onClick = onSaveAnyway) { Text("Enregistrer quand même") }
+                prompt.issues.isNotEmpty() -> TextButton(onClick = onCancel) { Text("Corriger") }
                 else -> Unit
             }
         },
     )
+}
+
+/** Un problème du contrôle, en rouge : service (et paramètre à corriger), message, puis code technique stable. */
+@Composable
+private fun DownloadIssueRow(issue: DownloadIssue) {
+    val error = issue.error
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            buildString {
+                append(issue.source)
+                error.param?.let { append(" · paramètre « ").append(it).append(" »") }
+            },
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.error,
+        )
+        Text(error.message, style = MaterialTheme.typography.bodySmall, color = colors.error)
+        error.code?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = colors.error) }
+    }
 }
 
 @Composable
