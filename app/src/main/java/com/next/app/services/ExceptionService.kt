@@ -8,6 +8,7 @@ import com.next.app.core.service.ParamSpec
 import com.next.app.core.service.ParamType
 import com.next.app.core.service.ServiceParams
 import com.next.app.core.service.ServiceResult
+import com.next.app.core.service.ServiceFailureException
 import javax.inject.Inject
 import javax.inject.Singleton
 
