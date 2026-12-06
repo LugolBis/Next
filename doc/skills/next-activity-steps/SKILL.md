@@ -1,6 +1,6 @@
 ---
 name: next-activity-steps
-description: "Génère et valide des étapes JSON (id, serviceId, params, outputVariable, slots) pour les activities de l'application Android Next, à partir du catalogue de services Next. À utiliser dès que l'utilisateur veut créer, modifier, compléter ou vérifier une activity, une étape ou un enchaînement d'étapes Next, même s'il ne nomme aucun service. Services couverts : bi, case, clock, condition, dashboard, listener, loop, match, retry, set, speaker, vibrate, wait."
+description: "Génère et valide des étapes JSON (id, serviceId, params, outputVariable, slots) pour les activities de l'application Android Next, à partir du catalogue de services Next. À utiliser dès que l'utilisateur veut créer, modifier, compléter ou vérifier une activity, une étape ou un enchaînement d'étapes Next, même s'il ne nomme aucun service. Services couverts : bi, case, clock, condition, dashboard, exception, listener, loop, match, retry, set, speaker, vibrate, wait."
 ---
 
 # Étapes JSON pour les services Next
@@ -47,6 +47,7 @@ Ouvrir la fiche d'un service pour connaître ses paramètres, ses slots et un ex
 | [`clock`](references/services/clock.md) | Clock | "Renvoie l'heure courante (Europe/Paris par défaut) | oui | — |
 | [`condition`](references/services/condition.md) | Condition | Évalue une expression (comparaisons, calculs, casts) et renvoie true ou false. | oui | — |
 | [`dashboard`](references/services/dashboard.md) | DashBoard | Évalue un DashBoard et renvoie son résumé texte (à stocker dans une variable). | oui | — |
+| [`exception`](references/services/exception.md) | Exception | Échoue volontairement avec le message fourni. | non | — |
 | [`listener`](references/services/listener.md) | Listener | Écoute le micro jusqu'à entendre un mot-clé (« next ») et renvoie l'heure de détection (ex. | oui | — |
 | [`loop`](references/services/loop.md) | Loop | Répète des étapes N fois et/ou jusqu'à ce qu'une condition soit vraie. | oui | `body`, `stopWhen` |
 | [`match`](references/services/match.md) | Match | Compare une valeur à une suite de cases (égal, intervalle, liste, texte, regex, expression…) : if / else if / else. | oui | `cases`, `default` |

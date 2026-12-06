@@ -102,6 +102,21 @@
     "slots": []
   },
   {
+    "id": "exception",
+    "has_output": false,
+    "parameters": [
+      {
+        "name": "text",
+        "type": "STRING",
+        "required": true,
+        "default": null,
+        "variable_list": false,
+        "expression": false
+      }
+    ],
+    "slots": []
+  },
+  {
     "id": "listener",
     "has_output": true,
     "parameters": [
