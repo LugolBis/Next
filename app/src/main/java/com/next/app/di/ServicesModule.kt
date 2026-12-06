@@ -6,6 +6,7 @@ import com.next.app.services.CaseService
 import com.next.app.services.ClockService
 import com.next.app.services.ConditionService
 import com.next.app.services.DashBoardService
+import com.next.app.services.ExceptionService
 import com.next.app.services.ListenerService
 import com.next.app.services.LoopService
 import com.next.app.services.MatchService
@@ -40,4 +41,5 @@ abstract class ServicesModule {
     @Binds @IntoSet abstract fun matchService(impl: MatchService): NextService
     @Binds @IntoSet abstract fun caseService(impl: CaseService): NextService
     @Binds @IntoSet abstract fun retryService(impl: RetryService): NextService
+    @Binds @IntoSet abstract fun exceptionService(impl: ExceptionService): NextService
 }
