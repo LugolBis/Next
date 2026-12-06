@@ -20,7 +20,6 @@ import javax.inject.Singleton
  */
 @Singleton
 class ExceptionService @Inject constructor() : NextService {
-
     override val id = "exception"
     override val displayName = "Exception"
     override val description = "Échoue volontairement avec le message fourni."
@@ -31,6 +30,6 @@ class ExceptionService @Inject constructor() : NextService {
     override suspend fun execute(context: ExecutionContext, params: ServiceParams): ServiceResult {
         val text = params.string("text").trim()
         if (text.isEmpty()) throw InvalidParameterException("text", "le message ne peut pas être vide")
-        return ServiceResult.Failure(NextException(text))
+        throw ServiceFailureException(id, RuntimeException(text))
     }
 }
