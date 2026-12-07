@@ -79,8 +79,12 @@ import com.next.app.core.model.StepTree
 import com.next.app.core.model.Variable
 import com.next.app.core.service.NextService
 import com.next.app.core.service.SlotSpec
+import com.next.app.ui.common.BlockListHorizontalPadding
 import com.next.app.ui.common.BlockRails
 import com.next.app.ui.common.DropdownField
+import com.next.app.ui.common.HorizontalBlockScroll
+import com.next.app.ui.common.HorizontallyPinned
+import com.next.app.ui.common.pinnedItem
 
 /**
  * Éditeur d'activity : infos, import JSON, variables globales, puis la séquence d'étapes présentée **en blocs**.
@@ -148,102 +152,110 @@ fun ActivityEditorScreen(
             // L'arbre d'étapes est aplati en lignes (étape / en-tête d'emplacement / bouton d'ajout) : une seule liste
             // paresseuse, des clés stables → `animateItem` anime les déplacements, y compris entre blocs.
             val rows = remember(draft.steps) { StepTree.flatten(draft.steps, viewModel::slotsOf, withAddRows = true) }
+            val maxDepth = remember(rows) { rows.maxOfOrNull { it.depth } ?: 0 }
             val visibleIssues = state.issues.filter { state.showIssues || it.warning }
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(16.dp),
-            ) {
-                item {
-                    OutlinedTextField(
-                        value = draft.name,
-                        onValueChange = viewModel::setName,
-                        label = { Text("Nom de l'activity") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                    )
-                }
-                item {
-                    OutlinedTextField(
-                        value = draft.description,
-                        onValueChange = viewModel::setDescription,
-                        label = { Text("Description (facultative)") },
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                    )
-                }
-                item {
-                    OutlinedButton(
-                        onClick = {
-                            importLauncher.launch(
-                                arrayOf("application/json", "text/plain", "application/octet-stream")
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                    ) {
-                        Icon(Icons.Default.FileOpen, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Importer depuis un fichier JSON")
+            // Pas de limite d'imbrication : quand les blocs sont trop profonds pour l'écran, la zone défile
+            // horizontalement (barre en bas d'écran) et les cartes gardent une largeur lisible.
+            HorizontalBlockScroll(maxDepth = maxDepth, modifier = Modifier.fillMaxSize().padding(padding)) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = BlockListHorizontalPadding, vertical = 16.dp),
+                ) {
+                    // Tout ce qui n'est pas un bloc reste à sa place pendant le défilement horizontal.
+                    pinnedItem {
+                        OutlinedTextField(
+                            value = draft.name,
+                            onValueChange = viewModel::setName,
+                            label = { Text("Nom de l'activity") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        )
                     }
-                }
-
-                item { SectionTitle("Variables globales") }
-                itemsIndexed(draft.variables) { index, variable ->
-                    VariableRow(
-                        variable = variable,
-                        onChange = { name, value -> viewModel.updateVariable(index, name, value) },
-                        onRemove = { viewModel.removeVariable(index) },
-                    )
-                }
-                item {
-                    OutlinedButton(onClick = viewModel::addVariable, modifier = Modifier.padding(top = 4.dp)) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Ajouter une variable")
+                    pinnedItem {
+                        OutlinedTextField(
+                            value = draft.description,
+                            onValueChange = viewModel::setDescription,
+                            label = { Text("Description (facultative)") },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        )
                     }
-                }
-
-                item { SectionTitle("Séquence de services") }
-                items(rows, key = { it.key }) { row ->
-                    when (row) {
-                        is StepRow -> BlockRails(row.depth, Modifier.animateItem()) {
-                            StepCard(
-                                row = row,
-                                services = viewModel.services,
-                                variableNames = state.visibleVariables[row.step.id].orEmpty(),
-                                issues = visibleIssues.filter { it.stepId == row.step.id },
-                                highlighted = row.step.id == state.movedStepId,
-                                collapsed = row.step.id in state.collapsedStepIds,
-                                onToggleCollapse = { viewModel.toggleStepCollapsed(row.step.id) },
-                                moveTargets = { viewModel.moveTargets(row.step.id) },
-                                onChangeService = { viewModel.changeService(row.step.id, it) },
-                                onParam = { name, value -> viewModel.setParam(row.step.id, name, value) },
-                                onOutput = { viewModel.setOutputVariable(row.step.id, it) },
-                                onMove = { delta -> viewModel.moveStep(row.step.id, delta) },
-                                onMoveTo = { viewModel.moveStepTo(row.step.id, it) },
-                                onRemove = { viewModel.removeStep(row.step.id) },
-                            )
+                    pinnedItem {
+                        OutlinedButton(
+                            onClick = {
+                                importLauncher.launch(
+                                    arrayOf("application/json", "text/plain", "application/octet-stream")
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        ) {
+                            Icon(Icons.Default.FileOpen, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Importer depuis un fichier JSON")
                         }
-                        is SlotRow -> BlockRails(row.depth, Modifier.animateItem()) { SlotHeader(row.spec) }
-                        is AddRow -> BlockRails(row.depth, Modifier.animateItem()) {
-                            val choices = viewModel.servicesFor(row.parentId, row.slot)
-                            AddStepButton(
-                                services = choices,
-                                label = when {
-                                    row.parentId == null -> "Ajouter un service"
-                                    choices.size == 1 -> "Ajouter : ${choices.single().displayName}"
-                                    else -> "Ajouter une étape ici"
-                                },
-                                onAdd = { serviceId -> viewModel.addStep(row.parentId, row.slot, serviceId) },
+                    }
+
+                    pinnedItem { SectionTitle("Variables globales") }
+                    itemsIndexed(draft.variables) { index, variable ->
+                        HorizontallyPinned {
+                            VariableRow(
+                                variable = variable,
+                                onChange = { name, value -> viewModel.updateVariable(index, name, value) },
+                                onRemove = { viewModel.removeVariable(index) },
                             )
                         }
                     }
-                }
+                    pinnedItem {
+                        OutlinedButton(onClick = viewModel::addVariable, modifier = Modifier.padding(top = 4.dp)) {
+                            Icon(Icons.Default.Add, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Ajouter une variable")
+                        }
+                    }
 
-                val globalIssues = visibleIssues.filter { it.stepId == null }
-                if (globalIssues.isNotEmpty()) {
-                    item {
-                        Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            globalIssues.forEach { IssueText(it) }
+                    pinnedItem { SectionTitle("Séquence de services") }
+                    items(rows, key = { it.key }) { row ->
+                        when (row) {
+                            is StepRow -> BlockRails(row.depth, Modifier.animateItem()) {
+                                StepCard(
+                                    row = row,
+                                    services = viewModel.services,
+                                    variableNames = state.visibleVariables[row.step.id].orEmpty(),
+                                    issues = visibleIssues.filter { it.stepId == row.step.id },
+                                    highlighted = row.step.id == state.movedStepId,
+                                    collapsed = row.step.id in state.collapsedStepIds,
+                                    onToggleCollapse = { viewModel.toggleStepCollapsed(row.step.id) },
+                                    moveTargets = { viewModel.moveTargets(row.step.id) },
+                                    onChangeService = { viewModel.changeService(row.step.id, it) },
+                                    onParam = { name, value -> viewModel.setParam(row.step.id, name, value) },
+                                    onOutput = { viewModel.setOutputVariable(row.step.id, it) },
+                                    onMove = { delta -> viewModel.moveStep(row.step.id, delta) },
+                                    onMoveTo = { viewModel.moveStepTo(row.step.id, it) },
+                                    onRemove = { viewModel.removeStep(row.step.id) },
+                                )
+                            }
+                            is SlotRow -> BlockRails(row.depth, Modifier.animateItem()) { SlotHeader(row.spec) }
+                            is AddRow -> BlockRails(row.depth, Modifier.animateItem()) {
+                                val choices = viewModel.servicesFor(row.parentId, row.slot)
+                                AddStepButton(
+                                    services = choices,
+                                    label = when {
+                                        row.parentId == null -> "Ajouter un service"
+                                        choices.size == 1 -> "Ajouter : ${choices.single().displayName}"
+                                        else -> "Ajouter une étape ici"
+                                    },
+                                    onAdd = { serviceId -> viewModel.addStep(row.parentId, row.slot, serviceId) },
+                                )
+                            }
+                        }
+                    }
+
+                    val globalIssues = visibleIssues.filter { it.stepId == null }
+                    if (globalIssues.isNotEmpty()) {
+                        pinnedItem {
+                            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                globalIssues.forEach { IssueText(it) }
+                            }
                         }
                     }
                 }
