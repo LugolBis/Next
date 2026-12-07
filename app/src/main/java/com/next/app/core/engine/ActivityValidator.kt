@@ -11,10 +11,12 @@ import com.next.app.core.registry.ServiceRegistry
  */
 data class ValidationIssue(val stepId: String?, val message: String, val warning: Boolean = false)
 
-/** Validation statique (avant sauvegarde / exécution), blocs imbriqués compris. Pure et testable. */
+/**
+ * Validation statique (avant sauvegarde / exécution), blocs imbriqués compris. Pure et testable.
+ * L'imbrication n'est pas limitée : l'éditeur et l'écran d'exécution défilent horizontalement quand les blocs
+ * sont trop profonds pour tenir dans la largeur de l'écran (voir `HorizontalBlockScroll`).
+ */
 object ActivityValidator {
-    /** Niveaux d'imbrication maximum (au-delà, l'éditeur devient illisible). */
-    const val MAX_DEPTH = 20
 
     fun validate(activity: Activity, registry: ServiceRegistry): List<ValidationIssue> {
         val issues = mutableListOf<ValidationIssue>()
@@ -31,10 +33,9 @@ object ActivityValidator {
             }
         }
 
-        ScopeWalker.walk(activity, registry) { step, service, visible, depth ->
+        ScopeWalker.walk(activity, registry) { step, service, visible, _ ->
             fun error(message: String) { issues += ValidationIssue(step.id, message) }
 
-            if (depth > MAX_DEPTH) error("Imbrication trop profonde (maximum $MAX_DEPTH niveaux de blocs).")
             if (service == null) {
                 error("Service inconnu : « ${step.serviceId} ».")
                 return@walk

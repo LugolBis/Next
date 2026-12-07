@@ -82,10 +82,11 @@ class ScopeValidationTest {
         assertTrue(found.any { !it.warning && it.message.contains("index") })
     }
 
-    @Test fun `imbrication trop profonde`() {
+    /** L'imbrication n'est plus plafonnée : l'UI défile horizontalement, la validation ne refuse plus rien. */
+    @Test fun `imbrication profonde sans limitee`() {
         var deep: ServiceCall = loopStep(times = "1", body = listOf(step("probe")))
-        repeat(ActivityValidator.MAX_DEPTH + 1) { deep = loopStep(times = "1", body = listOf(deep)) }
-        assertTrue(issues(Activity(name = "a", steps = listOf(deep))).any { it.message.contains("Imbrication") })
+        repeat(200) { deep = loopStep(times = "1", body = listOf(deep)) }
+        assertEquals(emptyList<Any>(), issues(Activity(name = "a", steps = listOf(deep))))
     }
 
     @Test fun `variables visibles avant chaque etape`() {

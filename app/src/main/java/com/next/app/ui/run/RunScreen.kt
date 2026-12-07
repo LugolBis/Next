@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,7 +53,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.next.app.platform.BatteryOptimizations
+import com.next.app.ui.common.BlockListHorizontalPadding
 import com.next.app.ui.common.BlockRails
+import com.next.app.ui.common.HorizontalBlockScroll
 import com.next.app.run.RowKind
 import com.next.app.run.StepState
 import com.next.app.run.StepStatus
@@ -99,59 +102,69 @@ fun RunScreen(onBack: () -> Unit, viewModel: RunViewModel = hiltViewModel()) {
         if (state.loading) {
             Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
         } else {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Button(
-                    enabled = state.steps.isNotEmpty() && !state.busyElsewhere,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        when {
-                            state.running -> viewModel.stop()
-                            state.permissionsToRequest.isNotEmpty() -> permissionLauncher.launch(state.permissionsToRequest.toTypedArray())
-                            else -> viewModel.start()
-                        }
-                    },
-                ) { Text(if (state.running) "Arrêter" else "Démarrer") }
+            // Pas de limite d'imbrication : si les blocs sont trop profonds pour l'écran, la liste des étapes défile
+            // horizontalement (barre en bas d'écran). L'en-tête (bouton, messages) reste en place.
+            val maxDepth = remember(state.steps) { state.steps.maxOfOrNull { it.depth } ?: 0 }
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                Column(
+                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Button(
+                        enabled = state.steps.isNotEmpty() && !state.busyElsewhere,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            when {
+                                state.running -> viewModel.stop()
+                                state.permissionsToRequest.isNotEmpty() -> permissionLauncher.launch(state.permissionsToRequest.toTypedArray())
+                                else -> viewModel.start()
+                            }
+                        },
+                    ) { Text(if (state.running) "Arrêter" else "Démarrer") }
 
-                if (state.busyElsewhere) Hint("Une autre activity est en cours d'exécution : arrêtez-la (notification ou écran de cette activity) avant de lancer celle-ci.")
-                state.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    if (state.busyElsewhere) Hint("Une autre activity est en cours d'exécution : arrêtez-la (notification ou écran de cette activity) avant de lancer celle-ci.")
+                    state.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
 
-                if (state.awaitingResume) {
-                    Text(
-                        "L'activity est en pause sur une erreur. Corrigez la cause si besoin (micro, voix, connexion…), " +
-                            "puis touchez « Reprendre ici » sur l'étape en échec — ou arrêtez l'activity.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-
-                if (state.permissionDenied) {
-                    OutlinedButton(onClick = {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                    if (state.awaitingResume) {
+                        Text(
+                            "L'activity est en pause sur une erreur. Corrigez la cause si besoin (micro, voix, connexion…), " +
+                                "puis touchez « Reprendre ici » sur l'étape en échec — ou arrêtez l'activity.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
                         )
-                    }) { Text("Ouvrir les paramètres de l'application") }
-                } else if (state.missingPermissions.isNotEmpty() && !state.running) {
-                    Hint("Cette activity a besoin d'accéder au micro. L'autorisation sera demandée au démarrage.")
-                }
+                    }
 
-                if (state.usesForeground) {
-                    Hint(
-                        if (state.inBackground) "L'activity continue en arrière-plan, écran verrouillé compris. Arrêtez-la avec le bouton ci-dessus ou depuis la notification."
-                        else "Cette activity écoute le micro en arrière-plan : une notification persistante s'affichera et l'écoute continuera écran éteint.",
-                    )
-                    if (batteryOptimized) {
-                        OutlinedButton(onClick = { context.startActivity(BatteryOptimizations.settingsIntent()) }) {
-                            Text("Désactiver l'optimisation de batterie")
+                    if (state.permissionDenied) {
+                        OutlinedButton(onClick = {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                            )
+                        }) { Text("Ouvrir les paramètres de l'application") }
+                    } else if (state.missingPermissions.isNotEmpty() && !state.running) {
+                        Hint("Cette activity a besoin d'accéder au micro. L'autorisation sera demandée au démarrage.")
+                    }
+
+                    if (state.usesForeground) {
+                        Hint(
+                            if (state.inBackground) "L'activity continue en arrière-plan, écran verrouillé compris. Arrêtez-la avec le bouton ci-dessus ou depuis la notification."
+                            else "Cette activity écoute le micro en arrière-plan : une notification persistante s'affichera et l'écoute continuera écran éteint.",
+                        )
+                        if (batteryOptimized) {
+                            OutlinedButton(onClick = { context.startActivity(BatteryOptimizations.settingsIntent()) }) {
+                                Text("Désactiver l'optimisation de batterie")
+                            }
+                            Hint("Si votre téléphone suspend l'écoute écran éteint, excluez Next des optimisations de batterie (Doze).")
                         }
-                        Hint("Si votre téléphone suspend l'écoute écran éteint, excluez Next des optimisations de batterie (Doze).")
                     }
                 }
 
-                LazyColumn {
-                    items(state.steps, key = { it.id }) { row -> RunRow(row, onResume = viewModel::resume) }
+                HorizontalBlockScroll(maxDepth = maxDepth, modifier = Modifier.weight(1f)) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = BlockListHorizontalPadding, end = BlockListHorizontalPadding, bottom = 16.dp),
+                    ) {
+                        items(state.steps, key = { it.id }) { row -> RunRow(row, onResume = viewModel::resume) }
+                    }
                 }
             }
         }
