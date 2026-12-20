@@ -69,7 +69,12 @@ impl Timestamps {
         match format {
             TimestampFormat::Iso => {
                 let local = instant.with_timezone(&zone);
-                local.format("%Y-%m-%dT%H:%M:%S%.3f%:z").to_string()
+                let text = local.format("%Y-%m-%dT%H:%M:%S%.3f%:z").to_string();
+                // ISO-8601 writes a zero offset as `Z`, which is also what the app has always produced.
+                match text.strip_suffix("+00:00") {
+                    Some(without_offset) => format!("{without_offset}Z"),
+                    None => text,
+                }
             }
             TimestampFormat::EpochMillis => millis.to_string(),
         }

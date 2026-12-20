@@ -14,6 +14,9 @@ pub mod model;
 pub mod permission;
 pub mod registry;
 pub mod service;
+
+#[cfg(any(test, feature = "test-util"))]
+pub mod testutil;
 pub mod time;
 
 pub use registry::ServiceRegistry;

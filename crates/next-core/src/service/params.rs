@@ -191,6 +191,11 @@ impl ServiceParams {
         }
     }
 
+    /// The raw values, as the engine resolved them. Lets a test see exactly what a service was handed.
+    pub fn values(&self) -> &BTreeMap<String, String> {
+        &self.values
+    }
+
     pub fn string(&self, name: &str) -> NextResult<&str> {
         self.values
             .get(name)
