@@ -1,6 +1,6 @@
 # `wait` — Wait
 
-Service `wait` : fait une pause. Sert aussi d'exemple minimal d'extension (voir README).
+Service `wait`: pauses. It also doubles as the smallest example of an extension (see the README).
 
 ## Caractéristiques
 

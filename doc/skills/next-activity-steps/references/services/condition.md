@@ -1,12 +1,13 @@
 # `condition` — Condition
 
-Service `condition` : évalue une expression booléenne et renvoie `true` ou `false` en sortie.
-Typiquement placé dans l'emplacement « Arrêter quand » d'un `loop`, mais utilisable partout
-(sortie nommée → `$OK`, `failIfFalse` pour interrompre l'activity).
+Service `condition`: evaluates a boolean expression and returns `true` or `false` as its output.
+Typically placed in a `loop`'s "Arrêter quand" slot, but usable anywhere (a named output becomes
+`$OK`; `failIfFalse` stops the activity).
 
-L'expression n'est **jamais substituée textuellement** : les `$NOM` sont liés aux variables au moment de
-l'évaluation, avec leur type (nombre, booléen, texte). Casts, arithmétique, comparaisons, fonctions : voir
-`core/expr/ExpressionHelp.kt`. Exemples : `$I >= 5`, `time($T1) - time($T0) < 1000`, `now() - time($T0) > seconds(10)`.
+The expression is *never* substituted textually: the `$NAME`s are bound to the variables at
+evaluation time, with their type (number, boolean, text). Casts, arithmetic, comparisons and
+functions: see `next_core::expr::EXPRESSION_HELP`. Examples: `$I >= 5`,
+`time($T1) - time($T0) < 1000`, `now() - time($T0) > seconds(10)`.
 
 ## Caractéristiques
 
@@ -18,7 +19,7 @@ l'évaluation, avec leur type (nombre, booléen, texte). Casts, arithmétique, c
 | Paramètre | Type | Obligatoire | Défaut | Description |
 |-----------|------|-------------|--------|-------------|
 | `expression` | STRING | oui | — | Expression booléenne. Ex. $I >= 5 · $NOM == "Alice" · time($T1) - time($T0) < 1000 *(expression)* |
-| `failIfFalse` | BOOLEAN | non | `false` | Interrompre l'activity si la condition est fausse |
+| `failIfFalse` | BOOL | non | `false` | Interrompre l'activity si la condition est fausse |
 
 ## Exemple
 

@@ -55,6 +55,11 @@ impl NextService for ConditionService {
         "Évalue une expression (comparaisons, calculs, casts) et renvoie true ou false."
     }
 
+    /// Renvoie `true` ou `false`.
+    fn has_output(&self) -> bool {
+        true
+    }
+
     fn parameters(&self) -> Vec<ParamSpec> {
         vec![
             ParamSpec::new(

@@ -77,6 +77,11 @@ impl NextService for CaseService {
         false
     }
 
+    /// Le `case` renvoie ce qu'il a fait : `matched`, `break` ou `skipped`.
+    fn has_output(&self) -> bool {
+        true
+    }
+
     fn parameters(&self) -> Vec<ParamSpec> {
         vec![
             ParamSpec::new(

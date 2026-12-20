@@ -1,13 +1,13 @@
 # `bi` — BI
 
-Service `bi` : persiste dans SQLite (table `runs`) les variables choisies pour le run courant.
+Service `bi`: stores the chosen variables of the current run in SQLite (the `runs` table).
 
-Le paramètre `variables_a_stocker` contient des **noms** de variables (`["$T0", "$T_DETECT"]` ou
-`T0, T_DETECT`) : l'engine ne les substitue pas (`variableList = true`) ; le service lit leurs valeurs
-dans le contexte d'exécution. La clé du run est `(id de l'activity, instant de démarrage du run)` ;
-plusieurs étapes `bi` dans une même exécution fusionnent leurs variables dans la même ligne.
+The `variables_a_stocker` parameter holds variable **names** (`["$T0", "$T_DETECT"]` or
+`T0, T_DETECT`): the engine does not substitute them (`variable_list`), and the service reads their
+values from the execution context. A run's key is (activity id, run start instant); several `bi`
+steps in one execution merge their variables into the same row.
 
-Sortie : l'instant de démarrage du run (epoch millis), clé de la ligne enregistrée.
+Output: the run's start instant (epoch millis), which is the key of the row written.
 
 ## Caractéristiques
 

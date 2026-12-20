@@ -42,6 +42,11 @@ impl NextService for BiService {
         "Enregistre dans la base locale les variables choisies pour ce run (statistiques : DashBoards)."
     }
 
+    /// Renvoie la clé du run (son instant de démarrage).
+    fn has_output(&self) -> bool {
+        true
+    }
+
     fn parameters(&self) -> Vec<ParamSpec> {
         vec![ParamSpec::new(
             BI_PARAM_VARIABLES,

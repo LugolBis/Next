@@ -35,6 +35,11 @@ impl NextService for ClockService {
         "Renvoie l'heure courante (Europe/Paris par défaut) ; à stocker dans une variable de sortie, ex. T0."
     }
 
+    /// Renvoie l'heure courante.
+    fn has_output(&self) -> bool {
+        true
+    }
+
     fn parameters(&self) -> Vec<ParamSpec> {
         Timestamps::output_params()
     }

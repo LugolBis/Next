@@ -944,6 +944,8 @@ fn StepCard(
         .map(|service| service.display_name().to_string())
         .unwrap_or_else(|| format!("{} (introuvable)", step.service_id));
     let parameters: Vec<ParamSpec> = service.as_ref().map(|service| service.parameters()).unwrap_or_default();
+    // Only a service that answers a value can fill a variable: `wait` and `speaker` never do.
+    let has_output = service.as_ref().is_some_and(|service| service.has_output());
     let pickable: Vec<(String, String)> = registry
         .all()
         .into_iter()
@@ -1090,17 +1092,19 @@ fn StepCard(
                             on_help: move |_| help_open.set(true),
                         }
                     }
-                    TextField {
-                        label: "Stocker la sortie dans la variable (facultatif)".to_string(),
-                        value: step.output_variable.clone().unwrap_or_default(),
-                        on_input: {
-                            let step = step.clone();
-                            move |value: String| {
-                                let mut updated = step.clone();
-                                updated.output_variable = Some(value).filter(|text| !text.trim().is_empty());
-                                on_change.call(updated);
-                            }
-                        },
+                    if has_output {
+                        TextField {
+                            label: "Stocker la sortie dans la variable (facultatif)".to_string(),
+                            value: step.output_variable.clone().unwrap_or_default(),
+                            on_input: {
+                                let step = step.clone();
+                                move |value: String| {
+                                    let mut updated = step.clone();
+                                    updated.output_variable = Some(value).filter(|text| !text.trim().is_empty());
+                                    on_change.call(updated);
+                                }
+                            },
+                        }
                     }
                     for issue in issues.clone() {
                         IssueText { key: "{issue.message}", issue: issue.clone() }

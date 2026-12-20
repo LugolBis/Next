@@ -67,6 +67,11 @@ impl NextService for MatchService {
         "Compare une valeur à une suite de cases (égal, intervalle, liste, texte, regex, expression…) : if / else if / else."
     }
 
+    /// Renvoie les numéros des cases exécutés, `default` ou `none`.
+    fn has_output(&self) -> bool {
+        true
+    }
+
     fn parameters(&self) -> Vec<ParamSpec> {
         vec![ParamSpec::new(
             SUBJECT,

@@ -178,6 +178,13 @@ pub trait NextService: Send + Sync {
         Vec::new()
     }
 
+    /// True when the service returns a value worth storing in a step's `output_variable` (`clock`
+    /// returns a timestamp, `wait` returns nothing). The editor offers the output field only for these,
+    /// and the generated documentation says so.
+    fn has_output(&self) -> bool {
+        false
+    }
+
     /// True (the default) if the service can be added on its own, anywhere. False for a "child" service
     /// (e.g. `case`) that only makes sense in a slot which accepts it explicitly ([`SlotSpec::accepts`]):
     /// the editor then keeps it out of the general service lists.

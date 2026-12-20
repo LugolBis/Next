@@ -65,6 +65,11 @@ impl NextService for SetService {
         "Calcule une expression (calculs, texte, casts, dates) et la stocke dans une variable globale."
     }
 
+    /// Renvoie la valeur calculée.
+    fn has_output(&self) -> bool {
+        true
+    }
+
     fn parameters(&self) -> Vec<ParamSpec> {
         vec![
             ParamSpec::new(

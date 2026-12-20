@@ -8,6 +8,7 @@ members = [
     "crates/next-storage",
     "crates/next-runtime",
     "crates/next-app",
+    "crates/next-docs",
 ]
 
 [workspace.package]

@@ -42,6 +42,11 @@ impl NextService for VibrateService {
         "Fait vibrer le smartphone pendant le nombre de secondes choisi."
     }
 
+    /// Renvoie l'instant où la vibration a commencé.
+    fn has_output(&self) -> bool {
+        true
+    }
+
     fn parameters(&self) -> Vec<ParamSpec> {
         vec![ParamSpec::new(
             "seconds",

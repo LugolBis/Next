@@ -22,7 +22,7 @@
         "name": "operator",
         "type": "STRING",
         "required": false,
-        "default": "case",
+        "default": "==",
         "variable_list": false,
         "expression": false
       },
@@ -36,7 +36,7 @@
       },
       {
         "name": "negate",
-        "type": "BOOLEAN",
+        "type": "BOOL",
         "required": false,
         "default": "false",
         "variable_list": false,
@@ -44,7 +44,7 @@
       },
       {
         "name": "breakAfter",
-        "type": "BOOLEAN",
+        "type": "BOOL",
         "required": false,
         "default": "true",
         "variable_list": false,
@@ -60,7 +60,24 @@
   {
     "id": "clock",
     "has_output": true,
-    "parameters": [],
+    "parameters": [
+      {
+        "name": "format",
+        "type": "STRING",
+        "required": false,
+        "default": "ISO",
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "zone",
+        "type": "STRING",
+        "required": false,
+        "default": "Europe/Paris",
+        "variable_list": false,
+        "expression": false
+      }
+    ],
     "slots": []
   },
   {
@@ -77,7 +94,7 @@
       },
       {
         "name": "failIfFalse",
-        "type": "BOOLEAN",
+        "type": "BOOL",
         "required": false,
         "default": "false",
         "variable_list": false,
@@ -145,18 +162,18 @@
         "expression": false
       },
       {
-        "name": "preferOffline",
-        "type": "BOOLEAN",
+        "name": "format",
+        "type": "STRING",
         "required": false,
-        "default": "false",
+        "default": "ISO",
         "variable_list": false,
         "expression": false
       },
       {
-        "name": "engine",
+        "name": "zone",
         "type": "STRING",
         "required": false,
-        "default": "raw.trim().toDoubleOrNull() ?: return@mapNotNull null",
+        "default": "Europe/Paris",
         "variable_list": false,
         "expression": false
       }
@@ -185,7 +202,7 @@
       },
       {
         "name": "checkFirst",
-        "type": "BOOLEAN",
+        "type": "BOOL",
         "required": false,
         "default": "false",
         "variable_list": false,
@@ -306,6 +323,14 @@
         "type": "DECIMAL",
         "required": false,
         "default": "1.0",
+        "variable_list": false,
+        "expression": false
+      },
+      {
+        "name": "language",
+        "type": "STRING",
+        "required": false,
+        "default": "en-US",
         "variable_list": false,
         "expression": false
       }

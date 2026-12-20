@@ -61,6 +61,11 @@ impl NextService for LoopService {
         ]
     }
 
+    /// Renvoie le nombre d'itérations.
+    fn has_output(&self) -> bool {
+        true
+    }
+
     fn parameters(&self) -> Vec<ParamSpec> {
         vec![
             ParamSpec::new("times", "Nombre d'itérations (vide : jusqu'à la condition d'arrêt)")

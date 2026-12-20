@@ -1,10 +1,10 @@
 # `speaker` — Speaker
 
-Service `speaker` : lit un texte **en anglais** avec le moteur `TextToSpeech` d'Android
-(voix de synthèse « Google Traduction »). Suspend jusqu'à la fin de la lecture.
+Service `speaker`: reads a text aloud through the platform speech engine, and waits for it to
+finish.
 
-Le moteur TTS est créé paresseusement au premier appel (initialisation asynchrone attendue
-proprement → plus d'erreur « TTS non initialisé ») puis libéré via [release].
+The engine is created lazily on first use and freed by `NextService::release`. Dropping the future
+(the "Arrêter" button) silences the voice.
 
 ## Caractéristiques
 
@@ -17,6 +17,7 @@ proprement → plus d'erreur « TTS non initialisé ») puis libéré via [relea
 |-----------|------|-------------|--------|-------------|
 | `text` | STRING | oui | — | Texte à lire ; peut contenir $VARIABLE |
 | `speechRate` | DECIMAL | non | `1.0` | Vitesse de lecture (1.0 = normale) |
+| `language` | STRING | non | `en-US` | Langue de la voix (ex. en-US, fr-FR) |
 
 ## Exemple
 
@@ -26,7 +27,8 @@ proprement → plus d'erreur « TTS non initialisé ») puis libéré via [relea
   "serviceId": "speaker",
   "params": {
     "text": "<text>",
-    "speechRate": "1.0"
+    "speechRate": "1.0",
+    "language": "en-US"
   },
   "outputVariable": null
 }

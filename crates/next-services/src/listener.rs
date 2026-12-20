@@ -98,6 +98,11 @@ impl NextService for ListenerService {
         true
     }
 
+    /// Renvoie l'heure de détection.
+    fn has_output(&self) -> bool {
+        true
+    }
+
     fn parameters(&self) -> Vec<ParamSpec> {
         let mut params = vec![
             ParamSpec::new("keyword", "Mot à détecter").defaulting("next"),

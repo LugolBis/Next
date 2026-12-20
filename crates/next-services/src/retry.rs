@@ -63,6 +63,11 @@ impl NextService for RetryService {
         )]
     }
 
+    /// Renvoie le nombre de tentatives.
+    fn has_output(&self) -> bool {
+        true
+    }
+
     fn parameters(&self) -> Vec<ParamSpec> {
         vec![
             ParamSpec::new(

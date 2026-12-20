@@ -3046,6 +3046,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "next-docs"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "next-core",
+ "next-listener",
+ "next-platform",
+ "next-services",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "next-listener"
 version = "1.0.0"
 dependencies = [

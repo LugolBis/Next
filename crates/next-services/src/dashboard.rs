@@ -45,6 +45,11 @@ impl NextService for DashBoardService {
         "Évalue un DashBoard et renvoie son résumé texte (à stocker dans une variable)."
     }
 
+    /// Renvoie le résumé texte du tableau de bord.
+    fn has_output(&self) -> bool {
+        true
+    }
+
     fn parameters(&self) -> Vec<ParamSpec> {
         vec![ParamSpec::new(
             "dashboard",
