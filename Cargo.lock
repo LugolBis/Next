@@ -931,6 +931,14 @@ dependencies = [
 [[package]]
 name = "next-runtime"
 version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "log",
+ "next-core",
+ "next-platform",
+ "next-services",
+ "tokio",
+]
 
 [[package]]
 name = "next-services"
