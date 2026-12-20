@@ -103,6 +103,12 @@ impl AppState {
             Arc::clone(&registry),
             Arc::clone(&platform.background),
         );
+        // The persistent notification's "Arrêter" button stops the run, as it did before.
+        {
+            let controller = Arc::clone(&controller);
+            next_platform::background::on_stop_requested(Arc::new(move || controller.stop()));
+        }
+
         let backup = Arc::new(BackupManager::with_clock(
             Arc::clone(&activities),
             Arc::clone(&dashboards),

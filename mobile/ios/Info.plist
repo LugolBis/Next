@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The iOS keys Next needs, merged into the plist `dx` generates (see `[application] ios_info_plist` in
+  Dioxus.toml).
+
+  `audio` in UIBackgroundModes is what keeps a run alive once the screen locks: the capture session
+  holds it, which is the iOS counterpart of Android's foreground service.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Next écoute le micro pour repérer le mot-clé du service Listener. La reconnaissance se fait entièrement sur l'appareil.</string>
+
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>audio</string>
+    </array>
+
+    <!-- The app keeps the screen awake itself while a run is bound to it. -->
+    <key>UIRequiresPersistentWiFi</key>
+    <false/>
+</dict>
+</plist>

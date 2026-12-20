@@ -289,6 +289,30 @@ impl BackgroundSession for AndroidBackgroundSession {
     }
 }
 
+/// What the notification's "Arrêter" button calls. Registered by the app at start-up, called from the
+/// Java shim's thread, so it must be cheap and must not touch the interface directly.
+static STOP_HANDLER: std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = std::sync::Mutex::new(None);
+
+/// Registers what "Arrêter" does; replaces any earlier handler.
+pub fn set_stop_handler(handler: Arc<dyn Fn() + Send + Sync>) {
+    *STOP_HANDLER.lock().expect("stop handler") = Some(handler);
+}
+
+/// Called by `NextBackgroundService` when the user taps "Arrêter" on the persistent notification.
+///
+/// # Safety
+/// Called by the JVM through JNI, with the signature declared by the Kotlin `external fun`.
+#[no_mangle]
+pub extern "C" fn Java_dev_dioxus_main_NextBackgroundService_nativeStopRequested(
+    _env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+) {
+    let handler = STOP_HANDLER.lock().expect("stop handler").clone();
+    if let Some(handler) = handler {
+        handler();
+    }
+}
+
 /// Every Android capability, assembled.
 pub fn capabilities() -> (Arc<dyn Vibrator>, Arc<dyn PlatformPermissions>, Arc<dyn BackgroundSession>) {
     (

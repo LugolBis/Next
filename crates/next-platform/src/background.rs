@@ -43,6 +43,19 @@ impl BackgroundSession for NoBackgroundSession {
     }
 }
 
+/// Registers what the persistent notification's "Arrêter" button does. The app passes the run
+/// controller's stop; on a platform with no such notification this does nothing.
+pub fn on_stop_requested(handler: Arc<dyn Fn() + Send + Sync>) {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::set_stop_handler(handler);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = handler;
+    }
+}
+
 /// The background session this build offers.
 pub fn default_session() -> Arc<dyn BackgroundSession> {
     #[cfg(target_os = "android")]

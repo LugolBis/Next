@@ -1,0 +1,31 @@
+# How `dx` builds Next for Android and for iOS.
+#
+# The two platform shells live in mobile/: the Android manifest and its single Kotlin file (the
+# foreground service), and the iOS plist keys. Everything else is Rust.
+
+[application]
+name = "Next"
+# Used instead of the generated ones: the foreground service of type `microphone` has to be declared.
+android_manifest = "mobile/android/AndroidManifest.xml"
+android_main_activity = "mobile/android/MainActivity.kt"
+ios_info_plist = "mobile/ios/Info.plist"
+# Android 8: the oldest release the foreground service and the notification channels behave on.
+android_min_sdk_version = 26
+
+[bundle]
+identifier = "com.next.app"
+
+# The usage description shown by the system dialog, and written into the iOS plist.
+[permissions.microphone]
+description = "Next écoute le micro pour repérer le mot-clé du service Listener. La reconnaissance se fait entièrement sur l'appareil."
+
+# Keeps the run alive with the screen off: a foreground service on Android, the audio mode on iOS.
+[background]
+audio = true
+
+[android]
+foreground_service_types = ["microphone"]
+
+[ios]
+deployment_target = "15.0"
+background_modes = ["audio"]
