@@ -1,0 +1,25 @@
+[package]
+name = "next-storage"
+description = "Local persistence for Next: versioned JSON files for activities and dashboards, SQLite for the runs, and the backup export/import."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+next-core.workspace = true
+next-services.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+# `bundled` compiles SQLite from source, which is what makes one build work on Android and iOS alike.
+rusqlite = { version = "0.44", features = ["bundled"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["rt", "macros", "time"] }

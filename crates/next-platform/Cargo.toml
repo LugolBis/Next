@@ -1,0 +1,39 @@
+[package]
+name = "next-platform"
+description = "Platform capabilities Next needs (microphone, speech synthesis, vibration, permissions, background session, downloads), behind traits."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# Off by default so the pure-logic crates build and test anywhere; the mobile and desktop
+# binaries switch them on.
+default = []
+# Microphone capture through cpal (Oboe/AAudio on Android, CoreAudio on iOS).
+audio = ["dep:cpal"]
+# Speech synthesis through the platform engine (TextToSpeech on Android, AVSpeechSynthesizer on iOS).
+speech = ["dep:tts"]
+# HTTP downloads of optional resources, e.g. the listener's language packs.
+download = ["dep:ureq"]
+# Everything a real device build needs.
+device = ["audio", "speech", "download"]
+
+[dependencies]
+next-core.workspace = true
+async-trait.workspace = true
+log.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+
+cpal = { version = "0.18", optional = true }
+tts = { version = "0.26", optional = true }
+ureq = { version = "3.6", optional = true, default-features = false, features = ["rustls"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
+ndk-context = "0.1"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "time"] }

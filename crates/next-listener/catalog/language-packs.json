@@ -1,0 +1,60 @@
+{
+  "packs": [
+    {
+      "language": "en-US",
+      "display_name": "Anglais (États-Unis)",
+      "url": "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
+      "directory": "vosk-model-small-en-us-0.15",
+      "size_mib": 40
+    },
+    {
+      "language": "fr-FR",
+      "display_name": "Français",
+      "url": "https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip",
+      "directory": "vosk-model-small-fr-0.22",
+      "size_mib": 41
+    },
+    {
+      "language": "de-DE",
+      "display_name": "Allemand",
+      "url": "https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip",
+      "directory": "vosk-model-small-de-0.15",
+      "size_mib": 45
+    },
+    {
+      "language": "es-ES",
+      "display_name": "Espagnol",
+      "url": "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip",
+      "directory": "vosk-model-small-es-0.42",
+      "size_mib": 39
+    },
+    {
+      "language": "it-IT",
+      "display_name": "Italien",
+      "url": "https://alphacephei.com/vosk/models/vosk-model-small-it-0.22.zip",
+      "directory": "vosk-model-small-it-0.22",
+      "size_mib": 48
+    },
+    {
+      "language": "pt-BR",
+      "display_name": "Portugais (Brésil)",
+      "url": "https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip",
+      "directory": "vosk-model-small-pt-0.3",
+      "size_mib": 31
+    },
+    {
+      "language": "nl-NL",
+      "display_name": "Néerlandais",
+      "url": "https://alphacephei.com/vosk/models/vosk-model-small-nl-0.22.zip",
+      "directory": "vosk-model-small-nl-0.22",
+      "size_mib": 39
+    },
+    {
+      "language": "ru-RU",
+      "display_name": "Russe",
+      "url": "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip",
+      "directory": "vosk-model-small-ru-0.22",
+      "size_mib": 45
+    }
+  ]
+}
