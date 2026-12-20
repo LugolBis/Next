@@ -7,9 +7,17 @@ use crate::service::NextError;
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExecutionEvent {
     /// `total_steps` counts every defined step, blocks and nested steps included.
-    Started { total_steps: usize },
-    StepStarted { step_id: String, service_id: String },
-    StepSucceeded { step_id: String, output: Option<String> },
+    Started {
+        total_steps: usize,
+    },
+    StepStarted {
+        step_id: String,
+        service_id: String,
+    },
+    StepSucceeded {
+        step_id: String,
+        output: Option<String>,
+    },
     StepFailed {
         step_id: String,
         error: NextError,
@@ -22,6 +30,11 @@ pub enum ExecutionEvent {
         resumable: bool,
     },
     /// Iteration `iteration` (1, 2, ...) of block `step_id` begins: its nested steps go back to pending.
-    IterationStarted { step_id: String, iteration: usize },
-    Finished { success: bool },
+    IterationStarted {
+        step_id: String,
+        iteration: usize,
+    },
+    Finished {
+        success: bool,
+    },
 }

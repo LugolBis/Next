@@ -54,8 +54,8 @@ impl ExpressionEvaluator {
     /// Parses `text` and evaluates it. A syntax error becomes
     /// [`NextError::InvalidParameter`] on the `expression` parameter.
     pub fn evaluate_text(&self, text: &str, variables: &BTreeMap<String, String>) -> NextResult<Value> {
-        let expr = ExpressionParser::parse(text)
-            .map_err(|e| NextError::invalid_parameter("expression", e.to_string()))?;
+        let expr =
+            ExpressionParser::parse(text).map_err(|e| NextError::invalid_parameter("expression", e.to_string()))?;
         self.evaluate(&expr, variables)
     }
 
@@ -79,13 +79,7 @@ impl ExpressionEvaluator {
         }
     }
 
-    fn binary(
-        &self,
-        op: BinaryOp,
-        left: &Expr,
-        right: &Expr,
-        vars: &BTreeMap<String, String>,
-    ) -> NextResult<Value> {
+    fn binary(&self, op: BinaryOp, left: &Expr, right: &Expr, vars: &BTreeMap<String, String>) -> NextResult<Value> {
         // Short-circuit: the right-hand side is evaluated only when needed, errors included.
         if op == BinaryOp::And {
             let l = implicit_bool(&self.evaluate(left, vars)?, "&&")?;
@@ -148,10 +142,7 @@ impl ExpressionEvaluator {
 
         let arity = |n: usize| -> NextResult<()> {
             if values.len() != n {
-                return Err(fail(format!(
-                    "{name}() attend {n} argument(s), reçu {}",
-                    values.len()
-                )));
+                return Err(fail(format!("{name}() attend {n} argument(s), reçu {}", values.len())));
             }
             Ok(())
         };
@@ -255,7 +246,9 @@ impl ExpressionEvaluator {
                     return Err(fail("round() attend 1 ou 2 arguments"));
                 }
                 let scale = if values.len() == 2 {
-                    num(1)?.to_u32().ok_or_else(|| fail("round() : nombre de décimales invalide"))?
+                    num(1)?
+                        .to_u32()
+                        .ok_or_else(|| fail("round() : nombre de décimales invalide"))?
                 } else {
                     0
                 };
@@ -291,7 +284,8 @@ fn add(l: &Value, r: &Value) -> NextResult<Value> {
         (Value::Time(time), Value::Num(ms)) => Ok(Value::Time(shift(*time, *ms)?)),
         (Value::Num(ms), Value::Time(time)) => Ok(Value::Time(shift(*time, *ms)?)),
         (Value::Num(a), Value::Num(b)) => Ok(Value::Num(
-            a.checked_add(*b).ok_or_else(|| fail("Dépassement de capacité numérique"))?,
+            a.checked_add(*b)
+                .ok_or_else(|| fail("Dépassement de capacité numérique"))?,
         )),
         (Value::Text(_), _) | (_, Value::Text(_)) => Ok(Value::Text(l.display() + &r.display())),
         _ => Err(fail(format!(
@@ -304,9 +298,7 @@ fn add(l: &Value, r: &Value) -> NextResult<Value> {
 
 fn subtract(l: &Value, r: &Value) -> NextResult<Value> {
     match (l, r) {
-        (Value::Time(a), Value::Time(b)) => Ok(Value::Num(Decimal::from(
-            a.timestamp_millis() - b.timestamp_millis(),
-        ))),
+        (Value::Time(a), Value::Time(b)) => Ok(Value::Num(Decimal::from(a.timestamp_millis() - b.timestamp_millis()))),
         (Value::Time(time), Value::Num(ms)) => Ok(Value::Time(shift(*time, -*ms)?)),
         _ => Ok(Value::Num(
             implicit_num(l, "-")?
@@ -454,8 +446,8 @@ fn cast_bool(value: &Value) -> NextResult<bool> {
 /// `matches(s, regex)`: the pattern must match the *whole* text, as in Kotlin's `Regex.matches`.
 pub(crate) fn full_match(text: &str, pattern: &str) -> NextResult<bool> {
     let anchored = format!("^(?:{pattern})$");
-    let regex = Regex::new(&anchored)
-        .map_err(|_| fail(format!("matches() : expression régulière invalide « {pattern} »")))?;
+    let regex =
+        Regex::new(&anchored).map_err(|_| fail(format!("matches() : expression régulière invalide « {pattern} »")))?;
     Ok(regex.is_match(text))
 }
 

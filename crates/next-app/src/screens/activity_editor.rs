@@ -95,12 +95,7 @@ pub fn ActivityEditorScreen(activity_id: Option<String>) -> Element {
 
     let slots_of = {
         let registry = registry.clone();
-        move |id: &str| {
-            registry
-                .find(id)
-                .map(|service| service.slots())
-                .unwrap_or_default()
-        }
+        move |id: &str| registry.find(id).map(|service| service.slots()).unwrap_or_default()
     };
     let rows = StepTree::flatten(&current.steps, &slots_of, true);
     let max_depth = rows.iter().map(TreeRow::depth).max().unwrap_or(0);
@@ -562,7 +557,12 @@ async fn check_then_save(
             status: DownloadStatus::Pending,
         })
         .collect();
-    resources.set(found.into_iter().map(|resource| (resource.key.clone(), resource)).collect());
+    resources.set(
+        found
+            .into_iter()
+            .map(|resource| (resource.key.clone(), resource))
+            .collect(),
+    );
     checking.set(false);
     prompt.set(Some(DownloadPrompt {
         items,
@@ -938,19 +938,12 @@ fn StepCard(
     } else {
         "card"
     };
-    let heading = format!(
-        "{} {}",
-        if row.is_block { "Bloc" } else { "Étape" },
-        row.number
-    );
+    let heading = format!("{} {}", if row.is_block { "Bloc" } else { "Étape" }, row.number);
     let service_name = service
         .as_ref()
         .map(|service| service.display_name().to_string())
         .unwrap_or_else(|| format!("{} (introuvable)", step.service_id));
-    let parameters: Vec<ParamSpec> = service
-        .as_ref()
-        .map(|service| service.parameters())
-        .unwrap_or_default();
+    let parameters: Vec<ParamSpec> = service.as_ref().map(|service| service.parameters()).unwrap_or_default();
     let pickable: Vec<(String, String)> = registry
         .all()
         .into_iter()

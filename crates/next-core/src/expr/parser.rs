@@ -16,8 +16,8 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use rust_decimal::Decimal;
 use rust_decimal::prelude::FromStr;
+use rust_decimal::Decimal;
 
 use super::value::Value;
 
@@ -434,8 +434,7 @@ impl Parser {
     }
 
     fn is_word(&self, words: &[&str]) -> bool {
-        self.cur().token_type == TokenType::Ident
-            && words.iter().any(|w| self.cur().text.eq_ignore_ascii_case(w))
+        self.cur().token_type == TokenType::Ident && words.iter().any(|w| self.cur().text.eq_ignore_ascii_case(w))
     }
 
     fn or(&mut self) -> Result<Expr, ExpressionSyntaxError> {
@@ -521,8 +520,9 @@ impl Parser {
         match token.token_type {
             TokenType::Num => {
                 self.p += 1;
-                let number = Decimal::from_str(&token.text)
-                    .map_err(|_| ExpressionSyntaxError::new(format!("Nombre invalide « {} »", token.text), token.pos))?;
+                let number = Decimal::from_str(&token.text).map_err(|_| {
+                    ExpressionSyntaxError::new(format!("Nombre invalide « {} »", token.text), token.pos)
+                })?;
                 Ok(Expr::Lit(Value::Num(number)))
             }
             TokenType::Str => {

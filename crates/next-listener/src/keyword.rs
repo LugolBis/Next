@@ -28,11 +28,7 @@ pub struct KeywordSpotter {
 }
 
 impl KeywordSpotter {
-    pub fn new(
-        audio: Arc<dyn AudioCapture>,
-        recognizer: Arc<dyn SpeechRecognizer>,
-        clock: Arc<dyn Clock>,
-    ) -> Self {
+    pub fn new(audio: Arc<dyn AudioCapture>, recognizer: Arc<dyn SpeechRecognizer>, clock: Arc<dyn Clock>) -> Self {
         Self {
             audio,
             recognizer,
@@ -70,9 +66,7 @@ impl KeywordSpotter {
 
         let mut stream = self.audio.start(AudioFormat::default())?;
         let format = stream.format();
-        let mut session = self
-            .recognizer
-            .open(language, format.sample_rate, &keywords)?;
+        let mut session = self.recognizer.open(language, format.sample_rate, &keywords)?;
 
         while let Some(frame) = stream.next_frame().await {
             if let Some(transcript) = session.accept(&frame)? {

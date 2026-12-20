@@ -71,7 +71,10 @@ impl StatsCalculator {
         let mut points = Vec::new();
         let mut skipped = 0usize;
         for run in runs {
-            let from = run.variables.get(&spec.from_variable).and_then(|v| Timestamps::parse(v));
+            let from = run
+                .variables
+                .get(&spec.from_variable)
+                .and_then(|v| Timestamps::parse(v));
             let to = run.variables.get(&spec.to_variable).and_then(|v| Timestamps::parse(v));
             match (from, to) {
                 (Some(from), Some(to)) => points.push(SeriesPoint {

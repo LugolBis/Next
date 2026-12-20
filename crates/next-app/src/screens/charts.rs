@@ -17,7 +17,11 @@ pub fn SeriesChart(chart: ChartData) -> Element {
     if count == 0 || chart.kind == ChartKind::None {
         return rsx! {};
     }
-    let range = if chart.max > chart.min { chart.max - chart.min } else { 1.0 };
+    let range = if chart.max > chart.min {
+        chart.max - chart.min
+    } else {
+        1.0
+    };
     let y_of = |value: f64| HEIGHT - ((value - chart.min) / range) * HEIGHT;
 
     let line = (chart.kind == ChartKind::Line).then(|| {

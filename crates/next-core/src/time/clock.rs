@@ -22,9 +22,7 @@ pub struct SystemClock;
 impl Clock for SystemClock {
     fn now(&self) -> DateTime<Utc> {
         let now = Utc::now();
-        Utc.timestamp_millis_opt(now.timestamp_millis())
-            .single()
-            .unwrap_or(now)
+        Utc.timestamp_millis_opt(now.timestamp_millis()).single().unwrap_or(now)
     }
 }
 

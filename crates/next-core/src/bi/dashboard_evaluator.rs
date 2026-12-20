@@ -51,10 +51,7 @@ impl DashboardEvaluator {
             }
         }
 
-        let stats = self
-            .bi
-            .run_stats(&dashboard.activity_id, filters, delta_specs)
-            .await?;
+        let stats = self.bi.run_stats(&dashboard.activity_id, filters, delta_specs).await?;
 
         Ok(DashboardResult {
             dashboard_id: dashboard.id.clone(),
@@ -147,10 +144,7 @@ fn widget_result(widget: &Widget, stats: &Stats) -> WidgetResult {
                         series_stats,
                         None,
                         StatsFormatter::number,
-                        vec![Metric::new(
-                            "Valeurs distinctes",
-                            variable.distinct_values.to_string(),
-                        )],
+                        vec![Metric::new("Valeurs distinctes", variable.distinct_values.to_string())],
                     ),
                     (VariableKind::Timestamp, _) => WidgetResult {
                         widget_id: widget.id.clone(),

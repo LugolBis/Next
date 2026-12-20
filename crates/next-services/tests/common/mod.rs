@@ -4,7 +4,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use next_core::engine::{ActivityEngine, ActivityValidator, ExecutionEvent, FailureDecision, FailureHandler, StepFailure};
+use next_core::engine::{
+    ActivityEngine, ActivityValidator, ExecutionEvent, FailureDecision, FailureHandler, StepFailure,
+};
 use next_core::model::{Activity, ServiceCall, Variable};
 use next_core::permission::AllowAll;
 use next_core::registry::ServiceRegistry;
@@ -141,7 +143,11 @@ pub fn activity_with(variables: Vec<Variable>, steps: Vec<ServiceCall>) -> Activ
 }
 
 /// The validator's messages for an activity made of `steps`.
-pub fn issues(registry: &ServiceRegistry, variables: Vec<Variable>, steps: Vec<ServiceCall>) -> Vec<next_core::engine::ValidationIssue> {
+pub fn issues(
+    registry: &ServiceRegistry,
+    variables: Vec<Variable>,
+    steps: Vec<ServiceCall>,
+) -> Vec<next_core::engine::ValidationIssue> {
     ActivityValidator::validate(&activity_with(variables, steps), registry)
 }
 

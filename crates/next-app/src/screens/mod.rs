@@ -4,9 +4,9 @@ pub mod activity_editor;
 pub mod activity_list;
 pub mod charts;
 pub mod dashboard;
-pub mod downloads;
 pub mod dashboard_editor;
 pub mod dashboard_list;
+pub mod downloads;
 pub mod home;
 pub mod run;
 

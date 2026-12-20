@@ -35,7 +35,11 @@ impl StatsFormatter {
         } else if ms < 60_000.0 {
             format!("{} s", Self::decimals(ms / 1_000.0, 2))
         } else if ms < 3_600_000.0 {
-            format!("{} min {:02} s", (ms / 60_000.0) as i64, ((ms % 60_000.0) / 1_000.0) as i64)
+            format!(
+                "{} min {:02} s",
+                (ms / 60_000.0) as i64,
+                ((ms % 60_000.0) / 1_000.0) as i64
+            )
         } else {
             format!(
                 "{} h {:02} min",

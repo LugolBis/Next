@@ -269,10 +269,7 @@ fn one_expression_makes_a_list_of_one() {
 fn several_expressions_separated_by_commas() {
     let list = ExpressionParser::parse_list("1, $X + 2, \"a\"").expect("parse");
     assert_eq!(list.len(), 3);
-    let names: Vec<String> = list
-        .iter()
-        .flat_map(|expr| ExpressionParser::variables(expr))
-        .collect();
+    let names: Vec<String> = list.iter().flat_map(ExpressionParser::variables).collect();
     assert_eq!(names, vec!["X".to_string()]);
 }
 
@@ -307,5 +304,7 @@ fn parse_stays_strict_a_lone_comma_is_not_an_expression() {
 fn check_list_returns_a_message_or_nothing() {
     assert_eq!(ExpressionParser::check_list("1, 2"), None);
     assert!(ExpressionParser::check_list("1, ").is_some());
-    assert!(ExpressionParser::check_list("1, @").expect("erreur").contains("position"));
+    assert!(ExpressionParser::check_list("1, @")
+        .expect("erreur")
+        .contains("position"));
 }

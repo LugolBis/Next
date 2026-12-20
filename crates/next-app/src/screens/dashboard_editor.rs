@@ -34,9 +34,8 @@ pub fn DashboardEditorScreen(dashboard_id: Option<String>) -> Element {
                     None => None,
                 };
                 // A new dashboard preselects the first activity, which saves a tap.
-                let started = existing.unwrap_or_else(|| {
-                    Dashboard::new("", list.first().map(|a| a.id.clone()).unwrap_or_default())
-                });
+                let started = existing
+                    .unwrap_or_else(|| Dashboard::new("", list.first().map(|a| a.id.clone()).unwrap_or_default()));
                 activities.set(list);
                 draft.set(Some(started));
             }
@@ -295,12 +294,7 @@ fn WidgetEditor(
 
 /// A variable name field (no `$`), with tappable suggestions taken from the targeted activity.
 #[component]
-fn VariableField(
-    label: String,
-    value: String,
-    suggestions: Vec<String>,
-    on_value: EventHandler<String>,
-) -> Element {
+fn VariableField(label: String, value: String, suggestions: Vec<String>, on_value: EventHandler<String>) -> Element {
     rsx! {
         TextField {
             label,
@@ -341,7 +335,6 @@ fn chart_of(id: &str) -> ChartKind {
         _ => ChartKind::None,
     }
 }
-
 
 /// Every edit of the draft goes through here, so the issues stay in step once they are shown. The
 /// signals are `Copy`, so each handler may call it without capturing anything of its own.

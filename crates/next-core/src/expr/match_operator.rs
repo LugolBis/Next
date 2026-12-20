@@ -112,7 +112,10 @@ impl MatchOperator {
     /// Finds an operator by its identifier, ignoring surrounding spaces and case.
     pub fn from_id(id: &str) -> Option<MatchOperator> {
         let trimmed = id.trim();
-        Self::ALL.iter().copied().find(|op| op.id().eq_ignore_ascii_case(trimmed))
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|op| op.id().eq_ignore_ascii_case(trimmed))
     }
 
     /// A boolean expression, true when the test succeeds, comparing `subject` to `operands`.

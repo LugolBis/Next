@@ -277,13 +277,11 @@ fn an_invalid_name_a_dollar_shorthand_included_is_a_static_error() {
     assert!(issues(&registry, Vec::new(), vec![set_step("1x", "1")])
         .iter()
         .any(|issue| !issue.warning && issue.message.contains("Nom de variable invalide")));
-    assert!(issues(
-        &registry,
-        vec![Variable::new("N", "1")],
-        vec![set_step("$N", "1")]
-    )
-    .iter()
-    .any(|issue| !issue.warning && issue.message.contains("Nom de variable invalide")));
+    assert!(
+        issues(&registry, vec![Variable::new("N", "1")], vec![set_step("$N", "1")])
+            .iter()
+            .any(|issue| !issue.warning && issue.message.contains("Nom de variable invalide"))
+    );
 }
 
 #[test]

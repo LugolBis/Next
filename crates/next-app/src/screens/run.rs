@@ -74,9 +74,8 @@ pub fn RunScreen(activity_id: String) -> Element {
     let steps: Vec<StepState> = if mine { run_now.steps.clone() } else { template };
     let missing = state.engine().missing_permissions(&activity);
     // POST_NOTIFICATIONS is not blocking: it is asked for once, with the microphone.
-    let notification_missing = uses_foreground
-        && !notification_asked()
-        && !state.permissions().is_granted(permission::POST_NOTIFICATIONS);
+    let notification_missing =
+        uses_foreground && !notification_asked() && !state.permissions().is_granted(permission::POST_NOTIFICATIONS);
     let to_request: Vec<String> = missing
         .iter()
         .cloned()
@@ -121,11 +120,7 @@ pub fn RunScreen(activity_id: String) -> Element {
                         device.request(&keys);
                         // Asking is asynchronous: the user comes back to the screen and taps again, when
                         // the permissions have been granted, exactly as before.
-                        if state
-                            .engine()
-                            .missing_permissions(&activity)
-                            .is_empty()
-                        {
+                        if state.engine().missing_permissions(&activity).is_empty() {
                             start();
                         } else {
                             permission_denied.set(true);
@@ -244,7 +239,11 @@ fn RunRow(row: StepState) -> Element {
         Some(iteration) => format!("{}. {}  ·  itération {iteration}", row.number, label),
         None => format!("{}. {}", row.number, label),
     };
-    let detail_class = if row.status == StepStatus::Failed { "error" } else { "accent" };
+    let detail_class = if row.status == StepStatus::Failed {
+        "error"
+    } else {
+        "accent"
+    };
 
     rsx! {
         BlockRow { depth: row.depth,

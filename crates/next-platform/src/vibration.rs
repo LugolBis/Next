@@ -55,9 +55,7 @@ pub struct MissingVibrator;
 
 impl Vibrator for MissingVibrator {
     fn vibrate(&self, _duration: Duration) -> NextResult<()> {
-        Err(NextError::ServiceUnavailable(
-            "Cet appareil n'a pas de vibrator".into(),
-        ))
+        Err(NextError::ServiceUnavailable("Cet appareil n'a pas de vibrator".into()))
     }
 
     fn cancel(&self) {}

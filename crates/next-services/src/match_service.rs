@@ -7,8 +7,7 @@ use async_trait::async_trait;
 use next_core::expr::{ExpressionEvaluator, MatchOperator};
 use next_core::model::ServiceCall;
 use next_core::service::{
-    ExecutionContext, NextError, NextResult, NextService, ParamSpec, ServiceOutput, ServiceParams, SlotSpec,
-    StepCheck,
+    ExecutionContext, NextError, NextResult, NextService, ParamSpec, ServiceOutput, ServiceParams, SlotSpec, StepCheck,
 };
 use next_core::time::Clock;
 
@@ -32,6 +31,7 @@ pub const SUBJECT_VARIABLE: &str = "MATCH";
 /// **Break or carry on — per case.** A `case`'s `breakAfter` parameter decides what follows its body:
 ///  - `true` (the default): **stop** (the `;;` of Bash, the "else if");
 ///  - `false`: **keep evaluating** the later cases, which run too when they also match (the `;;&` of Bash).
+///
 /// A `case` whose test fails runs nothing and never cuts the rest short.
 ///
 /// **Sinon.** The "Sinon" slot runs when **no** case matched (the "else").

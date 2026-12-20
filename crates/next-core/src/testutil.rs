@@ -9,9 +9,10 @@ use async_trait::async_trait;
 
 use crate::bi::{BiRepository, DeltaSpec, Run, RunFilters, RunSummary, Stats, StatsCalculator};
 use crate::model::ServiceCall;
-use crate::service::{
-    ExecutionContext, NextResult, NextService, ParamSpec, ServiceOutput, ServiceParams, SlotSpec,
-};
+use crate::service::{ExecutionContext, NextResult, NextService, ParamSpec, ServiceOutput, ServiceParams, SlotSpec};
+
+/// What a [`ScriptedService`] runs instead of its canned answer.
+type ScriptedAction = dyn Fn(&ExecutionContext<'_>, &ServiceParams) -> NextResult<Option<String>> + Send + Sync;
 
 /// What a [`ScriptedService`] call recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +36,7 @@ pub struct ScriptedService {
     failure: Option<String>,
     /// Runs instead of the canned answer: lets a test count calls, read the scope, fail on the third
     /// one, and so on.
-    action: Option<Box<dyn Fn(&ExecutionContext<'_>, &ServiceParams) -> NextResult<Option<String>> + Send + Sync>>,
+    action: Option<Box<ScriptedAction>>,
     calls: Arc<Mutex<Vec<Invocation>>>,
 }
 
@@ -319,12 +320,7 @@ impl BiRepository for InMemoryBiRepository {
         })
     }
 
-    async fn run_stats(
-        &self,
-        activity_id: &str,
-        filters: RunFilters,
-        deltas: Vec<DeltaSpec>,
-    ) -> NextResult<Stats> {
+    async fn run_stats(&self, activity_id: &str, filters: RunFilters, deltas: Vec<DeltaSpec>) -> NextResult<Stats> {
         let found = self.list_runs(activity_id, filters).await?;
         Ok(StatsCalculator::compute(activity_id, found, deltas))
     }
@@ -338,7 +334,10 @@ impl BiRepository for InMemoryBiRepository {
     }
 
     async fn delete_runs(&self, activity_id: &str) -> NextResult<()> {
-        self.runs.lock().expect("runs").retain(|run| run.activity_id != activity_id);
+        self.runs
+            .lock()
+            .expect("runs")
+            .retain(|run| run.activity_id != activity_id);
         Ok(())
     }
 

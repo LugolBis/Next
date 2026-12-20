@@ -70,7 +70,10 @@ pub fn all_services(deps: &ServiceDeps) -> Vec<Arc<dyn NextService>> {
             Arc::clone(&deps.evaluator),
         )),
         Arc::new(SpeakerService::new(Arc::clone(&deps.speech))),
-        Arc::new(VibrateService::new(Arc::clone(&deps.vibration), Arc::clone(&deps.clock))),
+        Arc::new(VibrateService::new(
+            Arc::clone(&deps.vibration),
+            Arc::clone(&deps.clock),
+        )),
         Arc::new(ListenerService::new(Arc::clone(&deps.listener))),
     ]
 }

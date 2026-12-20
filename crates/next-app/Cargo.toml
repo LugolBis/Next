@@ -35,3 +35,7 @@ vosk = ["next-listener/vosk"]
 [[bin]]
 name = "next"
 path = "src/main.rs"
+
+[dev-dependencies]
+async-trait.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "time"] }

@@ -95,10 +95,7 @@ impl Timestamps {
             .find(|format| format.name().eq_ignore_ascii_case(text.trim()))
             .ok_or_else(|| {
                 let names: Vec<&str> = TimestampFormat::ALL.iter().map(|f| f.name()).collect();
-                NextError::invalid_parameter(
-                    "format",
-                    format!("« {text} » inconnu (valeurs : {})", names.join(", ")),
-                )
+                NextError::invalid_parameter("format", format!("« {text} » inconnu (valeurs : {})", names.join(", ")))
             })
     }
 

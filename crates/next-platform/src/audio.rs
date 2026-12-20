@@ -108,9 +108,9 @@ mod cpal_capture {
     impl AudioCapture for CpalCapture {
         fn start(&self, wanted: AudioFormat) -> NextResult<AudioStream> {
             let host = cpal::default_host();
-            let device = host.default_input_device().ok_or_else(|| {
-                NextError::ServiceUnavailable("Aucun microphone disponible sur cet appareil.".into())
-            })?;
+            let device = host
+                .default_input_device()
+                .ok_or_else(|| NextError::ServiceUnavailable("Aucun microphone disponible sur cet appareil.".into()))?;
             let supported = device
                 .default_input_config()
                 .map_err(|e| NextError::ServiceUnavailable(format!("Microphone inutilisable : {e}")))?;

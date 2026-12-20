@@ -314,7 +314,11 @@ pub extern "C" fn Java_dev_dioxus_main_NextBackgroundService_nativeStopRequested
 }
 
 /// Every Android capability, assembled.
-pub fn capabilities() -> (Arc<dyn Vibrator>, Arc<dyn PlatformPermissions>, Arc<dyn BackgroundSession>) {
+pub fn capabilities() -> (
+    Arc<dyn Vibrator>,
+    Arc<dyn PlatformPermissions>,
+    Arc<dyn BackgroundSession>,
+) {
     (
         Arc::new(AndroidVibrator),
         Arc::new(AndroidPermissions),

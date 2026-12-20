@@ -74,9 +74,8 @@ mod platform_tts {
         fn with_engine<T>(&self, action: impl FnOnce(&mut tts::Tts) -> NextResult<T>) -> NextResult<T> {
             let mut guard = self.engine.lock().expect("lock");
             if guard.is_none() {
-                let engine = tts::Tts::default().map_err(|e| {
-                    NextError::ServiceUnavailable(format!("Synthèse vocale indisponible : {e}."))
-                })?;
+                let engine = tts::Tts::default()
+                    .map_err(|e| NextError::ServiceUnavailable(format!("Synthèse vocale indisponible : {e}.")))?;
                 *guard = Some(engine);
             }
             action(guard.as_mut().expect("just created"))

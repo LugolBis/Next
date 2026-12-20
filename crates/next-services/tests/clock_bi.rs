@@ -37,9 +37,7 @@ impl DashboardSource for Dashboards {
         Ok(self
             .0
             .iter()
-            .find(|dashboard| {
-                dashboard.id == query || dashboard.name.eq_ignore_ascii_case(query.trim())
-            })
+            .find(|dashboard| dashboard.id == query || dashboard.name.eq_ignore_ascii_case(query.trim()))
             .cloned())
     }
 }
@@ -93,10 +91,7 @@ async fn clock_takes_epoch_millis_and_utc_and_refuses_an_unknown_zone() {
 async fn clocks_output_variable_is_reusable_by_the_next_step() {
     let speaker = ScriptedService::new("speaker").with_parameters(vec![ParamSpec::new("text", "")]);
     let calls = speaker.calls();
-    let engine = engine_of(
-        vec![Arc::new(ClockService::new(clock())), Arc::new(speaker)],
-        clock(),
-    );
+    let engine = engine_of(vec![Arc::new(ClockService::new(clock())), Arc::new(speaker)], clock());
 
     Events::of(
         &engine,
@@ -210,10 +205,7 @@ async fn dashboard_answers_a_text_summary_and_refuses_an_unknown_name() {
         .await
         .expect("record");
     let dashboards = Arc::new(Dashboards(vec![Dashboard::new("Mon tableau", "act-1")]));
-    let service = DashBoardService::new(
-        dashboards,
-        Arc::new(DashboardEvaluator::with_clock(bi, fixed_clock())),
-    );
+    let service = DashBoardService::new(dashboards, Arc::new(DashboardEvaluator::with_clock(bi, fixed_clock())));
 
     let output = service
         .execute(&context(), &params(&[("dashboard", "mon TABLEAU")]))

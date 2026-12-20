@@ -51,7 +51,7 @@ impl AppState {
     /// as is, so it is written in French.
     pub async fn load() -> Result<Self, String> {
         let paths = AppPaths::platform_default().map_err(|error| format!("Dossier de données illisible : {error}"))?;
-        Ok(Self::with_platform(Platform::detect(paths))?)
+        Self::with_platform(Platform::detect(paths))
     }
 
     /// The same wiring on a given platform: the tests, and the builds without the device features,
@@ -65,7 +65,8 @@ impl AppState {
             SampleActivities::all(),
         ));
         let dashboard_repository = Arc::new(JsonDashboardRepository::new(paths.dashboards_file()));
-        let dashboards: Arc<dyn DashboardRepository> = Arc::clone(&dashboard_repository) as Arc<dyn DashboardRepository>;
+        let dashboards: Arc<dyn DashboardRepository> =
+            Arc::clone(&dashboard_repository) as Arc<dyn DashboardRepository>;
 
         let database = NextDatabase::open(paths.database_file()).map_err(|error| error.to_string())?;
         let bi: Arc<dyn BiRepository> = Arc::new(SqliteBiRepository::new(database));

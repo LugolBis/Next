@@ -27,10 +27,7 @@ pub struct DashBoardService {
 
 impl DashBoardService {
     pub fn new(dashboards: Arc<dyn DashboardSource>, evaluator: Arc<DashboardEvaluator>) -> Self {
-        Self {
-            dashboards,
-            evaluator,
-        }
+        Self { dashboards, evaluator }
     }
 }
 
@@ -57,11 +54,10 @@ impl NextService for DashBoardService {
 
     async fn execute(&self, _context: &ExecutionContext<'_>, params: &ServiceParams) -> NextResult<ServiceOutput> {
         let query = params.string("dashboard")?;
-        let dashboard = self
-            .dashboards
-            .find_by_id_or_name(query)
-            .await?
-            .ok_or_else(|| NextError::invalid_parameter("dashboard", format!("aucun DashBoard nommé « {query} »")))?;
+        let dashboard =
+            self.dashboards.find_by_id_or_name(query).await?.ok_or_else(|| {
+                NextError::invalid_parameter("dashboard", format!("aucun DashBoard nommé « {query} »"))
+            })?;
         let result = self.evaluator.evaluate(&dashboard).await?;
         Ok(ServiceOutput::value(result.summary_text()))
     }

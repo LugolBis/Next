@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use next_core::engine::VariableResolver;
 use next_core::model::ServiceCall;
 use next_core::service::{
-    ExecutionContext, NextError, NextResult, NextService, ParamSpec, ParamType, ServiceOutput, ServiceParams,
-    SlotSpec, StepCheck,
+    ExecutionContext, NextError, NextResult, NextService, ParamSpec, ParamType, ServiceOutput, ServiceParams, SlotSpec,
+    StepCheck,
 };
 
 pub const BODY: &str = "body";
@@ -77,12 +77,9 @@ impl NextService for LoopService {
             )
             .of_type(ParamType::Boolean)
             .defaulting("false"),
-            ParamSpec::new(
-                "maxIterations",
-                "Garde-fou sans « times » : au-delà, la boucle échoue",
-            )
-            .of_type(ParamType::Int)
-            .defaulting("1000"),
+            ParamSpec::new("maxIterations", "Garde-fou sans « times » : au-delà, la boucle échoue")
+                .of_type(ParamType::Int)
+                .defaulting("1000"),
         ]
     }
 

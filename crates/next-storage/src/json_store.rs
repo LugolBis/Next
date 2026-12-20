@@ -97,13 +97,8 @@ impl<T: Clone + Send + Sync + 'static> JsonListStore<T> {
 
     pub async fn delete(&self, id: &str) -> Result<(), String> {
         let id = id.to_string();
-        self.update(move |list| {
-            list.iter()
-                .filter(|item| (self.id_of)(item) != id)
-                .cloned()
-                .collect()
-        })
-        .await
+        self.update(move |list| list.iter().filter(|item| (self.id_of)(item) != id).cloned().collect())
+            .await
     }
 
     async fn update<F>(&self, transform: F) -> Result<(), String>
@@ -143,9 +138,11 @@ impl<T: Clone + Send + Sync + 'static> JsonListStore<T> {
             Ok(items) => items,
             Err(e) => {
                 log::warn!("{} is invalid: {e}", self.file.display());
-                // Keep the file: the user may still rescue it by hand.
-                let corrupt = self.file.with_extension("corrupt");
-                let _ = std::fs::copy(&self.file, corrupt);
+                // Keep the file: the user may still rescue it by hand. The copy keeps the whole name
+                // (`activities.json.corrupt`), so it is obvious which file it came from.
+                let mut corrupt = self.file.clone().into_os_string();
+                corrupt.push(".corrupt");
+                let _ = std::fs::copy(&self.file, PathBuf::from(corrupt));
                 Vec::new()
             }
         }

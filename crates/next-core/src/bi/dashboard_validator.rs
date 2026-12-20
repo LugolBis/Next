@@ -34,15 +34,11 @@ impl DashboardValidator {
                     let missing = widget.from_variable.as_deref().unwrap_or("").trim().is_empty()
                         || widget.to_variable.as_deref().unwrap_or("").trim().is_empty();
                     if missing {
-                        issues.push(format!(
-                            "Widget {n} : renseignez les variables de départ et d'arrivée."
-                        ));
+                        issues.push(format!("Widget {n} : renseignez les variables de départ et d'arrivée."));
                     }
                 }
-                WidgetType::Variable => {
-                    if widget.variable.as_deref().unwrap_or("").trim().is_empty() {
-                        issues.push(format!("Widget {n} : renseignez la variable à analyser."));
-                    }
+                WidgetType::Variable if widget.variable.as_deref().unwrap_or("").trim().is_empty() => {
+                    issues.push(format!("Widget {n} : renseignez la variable à analyser."));
                 }
                 _ => {}
             }

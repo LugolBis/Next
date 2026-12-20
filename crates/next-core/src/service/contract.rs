@@ -134,9 +134,8 @@ impl<'a> ExecutionContext<'a> {
 
     /// The block runner, or [`NextError::ServiceUnavailable`] saying the service must run as a block.
     pub fn require_block(&self, service_id: &str) -> NextResult<&dyn BlockRunner> {
-        self.block.ok_or_else(|| {
-            NextError::ServiceUnavailable(format!("« {service_id} » doit être exécuté comme un bloc."))
-        })
+        self.block
+            .ok_or_else(|| NextError::ServiceUnavailable(format!("« {service_id} » doit être exécuté comme un bloc.")))
     }
 }
 

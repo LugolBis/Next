@@ -36,7 +36,11 @@ fn decode(text: &str) -> BTreeMap<String, String> {
 
 fn read_run(row: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
     let variables: String = row.get(2)?;
-    Ok(Run::new(row.get::<_, String>(0)?, row.get::<_, i64>(1)?, decode(&variables)))
+    Ok(Run::new(
+        row.get::<_, String>(0)?,
+        row.get::<_, i64>(1)?,
+        decode(&variables),
+    ))
 }
 
 /// The filtered runs, oldest first: the window is taken from the *most recent* ones, then reversed.
@@ -119,12 +123,7 @@ impl BiRepository for SqliteBiRepository {
             .await
     }
 
-    async fn run_stats(
-        &self,
-        activity_id: &str,
-        filters: RunFilters,
-        deltas: Vec<DeltaSpec>,
-    ) -> NextResult<Stats> {
+    async fn run_stats(&self, activity_id: &str, filters: RunFilters, deltas: Vec<DeltaSpec>) -> NextResult<Stats> {
         let runs = self.list_runs(activity_id, filters).await?;
         Ok(StatsCalculator::compute(activity_id, runs, deltas))
     }

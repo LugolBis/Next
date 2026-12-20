@@ -40,12 +40,7 @@ pub struct DownloadableResource {
 }
 
 impl DownloadableResource {
-    pub fn new<F>(
-        key: impl Into<String>,
-        title: impl Into<String>,
-        description: impl Into<String>,
-        download: F,
-    ) -> Self
+    pub fn new<F>(key: impl Into<String>, title: impl Into<String>, description: impl Into<String>, download: F) -> Self
     where
         F: Fn(ProgressReporter) -> DownloadFuture + Send + Sync + 'static,
     {
@@ -123,7 +118,10 @@ impl DownloadCheckError {
 
     /// True if running the check again may make the error go away.
     pub fn retryable(&self) -> bool {
-        matches!(self.kind, DownloadErrorKind::CheckFailed | DownloadErrorKind::Unexpected)
+        matches!(
+            self.kind,
+            DownloadErrorKind::CheckFailed | DownloadErrorKind::Unexpected
+        )
     }
 
     /// The error matching a [`NextError`] raised during a check. The editor applies this to anything

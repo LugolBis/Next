@@ -104,10 +104,7 @@ fn each_variables_type_is_detected() {
         .iter()
         .find(|variable| variable.name == "SCORE")
         .expect("SCORE");
-    assert_eq!(
-        score.series.as_ref().expect("série").summary.expect("résumé").avg,
-        20.0
-    );
+    assert_eq!(score.series.as_ref().expect("série").summary.expect("résumé").avg, 20.0);
 }
 
 #[test]

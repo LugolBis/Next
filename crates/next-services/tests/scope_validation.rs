@@ -40,10 +40,7 @@ fn valid() -> Activity {
                 Some("I"),
                 false,
                 None,
-                vec![
-                    step("counter").storing("N"),
-                    step("probe").with_param("p", "$I $T0 $N"),
-                ],
+                vec![step("counter").storing("N"), step("probe").with_param("p", "$I $T0 $N")],
                 vec![condition_step("$N >= $LIMIT && $I > 0", false)],
             ),
         ],
@@ -143,7 +140,10 @@ fn the_variables_visible_before_each_step() {
 
     let names = &visible[&stop_condition.id];
     for expected in ["LIMIT", "T0", "I", "N"] {
-        assert!(names.contains(&expected.to_string()), "{expected} manquante dans {names:?}");
+        assert!(
+            names.contains(&expected.to_string()),
+            "{expected} manquante dans {names:?}"
+        );
     }
     assert_eq!(visible[&activity.steps[0].id], vec!["LIMIT".to_string()]);
 }

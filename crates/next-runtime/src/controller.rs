@@ -172,7 +172,9 @@ impl RunController {
         jobs.current_run += 1;
         let my_run = jobs.current_run;
         self.pending.clear();
-        let _ = self.state.send(RunState {
+        // `send_replace`, not `send`: a `watch` send fails while nobody is listening, and the run state
+        // has to be right even before the screen subscribes.
+        self.state.send_replace(RunState {
             activity_id: Some(activity.id.clone()),
             activity_name: activity.name.clone(),
             steps: self.steps_of(&activity),
@@ -186,7 +188,7 @@ impl RunController {
                 let mut state = self.state.borrow().clone();
                 state.running = false;
                 state.message = Some(format!("Impossible de démarrer le service d'arrière-plan : {error}"));
-                let _ = self.state.send(state);
+                self.state.send_replace(state);
                 return true;
             }
         }
@@ -222,7 +224,7 @@ impl RunController {
                     if background_session.is_running() {
                         background_session.update(&next.progress_text());
                     }
-                    let _ = state.send(next);
+                    state.send_replace(next);
                 }
             };
 
@@ -241,7 +243,7 @@ impl RunController {
                 let mut state = controller.state.borrow().clone();
                 if state.running {
                     state.running = false;
-                    let _ = controller.state.send(state);
+                    controller.state.send_replace(state);
                 }
                 if background {
                     controller.background.stop();
@@ -263,7 +265,7 @@ impl RunController {
         if self.pending.is_waiting() {
             let mut state = self.state.borrow().clone();
             state.clear_resumable();
-            let _ = self.state.send(state);
+            self.state.send_replace(state);
             if self.pending.settle(FailureDecision::Stop) {
                 return;
             }
@@ -281,7 +283,7 @@ impl RunController {
         // The button disappears at once (no double tap).
         let mut state = self.state.borrow().clone();
         state.clear_resumable();
-        let _ = self.state.send(state);
+        self.state.send_replace(state);
         self.pending.settle(FailureDecision::Resume)
     }
 
@@ -296,7 +298,7 @@ impl RunController {
                 step.status = StepStatus::Pending;
             }
             state.clear_resumable();
-            let _ = self.state.send(state);
+            self.state.send_replace(state);
         }
         let mut jobs = self.jobs.lock().expect("jobs");
         if let Some(cancel) = jobs.cancel.take() {

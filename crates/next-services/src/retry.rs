@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use next_core::engine::VariableResolver;
 use next_core::model::ServiceCall;
 use next_core::service::{
-    ExecutionContext, NextError, NextResult, NextService, ParamSpec, ParamType, ServiceOutput, ServiceParams,
-    SlotSpec, StepCheck,
+    ExecutionContext, NextError, NextResult, NextService, ParamSpec, ParamType, ServiceOutput, ServiceParams, SlotSpec,
+    StepCheck,
 };
 
 pub const BODY: &str = "body";
@@ -101,7 +101,11 @@ impl NextService for RetryService {
                 checks.push(StepCheck::error("« times » doit être au moins 1."));
             }
         }
-        if let Some(delay) = call.params.get("delayMillis").and_then(|v| v.trim().parse::<i64>().ok()) {
+        if let Some(delay) = call
+            .params
+            .get("delayMillis")
+            .and_then(|v| v.trim().parse::<i64>().ok())
+        {
             if delay < 0 {
                 checks.push(StepCheck::error("« delayMillis » ne peut pas être négatif."));
             }

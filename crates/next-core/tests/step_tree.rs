@@ -80,10 +80,7 @@ fn ids_of_slot(steps: &[ServiceCall], owner: &str, slot: &str) -> Vec<String> {
 #[test]
 fn a_depth_first_walk_in_execution_order() {
     let t = tree();
-    let ids: Vec<String> = StepTree::all_steps(&t.steps)
-        .into_iter()
-        .map(|step| step.id)
-        .collect();
+    let ids: Vec<String> = StepTree::all_steps(&t.steps).into_iter().map(|step| step.id).collect();
 
     assert_eq!(
         ids,
@@ -104,9 +101,7 @@ fn a_depth_first_walk_in_execution_order() {
 #[test]
 fn update_changes_a_nested_step() {
     let t = tree();
-    let updated = StepTree::update(&t.steps, &t.d.id, &|step: &ServiceCall| {
-        step.clone().storing("Z")
-    });
+    let updated = StepTree::update(&t.steps, &t.d.id, &|step: &ServiceCall| step.clone().storing("Z"));
 
     assert_eq!(
         StepTree::find(&updated, &t.d.id).expect("l'étape").output_variable,

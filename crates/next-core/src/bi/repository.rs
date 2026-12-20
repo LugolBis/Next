@@ -26,8 +26,7 @@ pub trait BiRepository: Send + Sync {
 
     /// Full statistics: run count, inter-run gaps, `deltas` between variables (e.g. `T_DETECT - T0`) and
     /// per-variable statistics.
-    async fn run_stats(&self, activity_id: &str, filters: RunFilters, deltas: Vec<DeltaSpec>)
-        -> NextResult<Stats>;
+    async fn run_stats(&self, activity_id: &str, filters: RunFilters, deltas: Vec<DeltaSpec>) -> NextResult<Stats>;
 
     async fn delete_run(&self, activity_id: &str, timestamp: i64) -> NextResult<()>;
 

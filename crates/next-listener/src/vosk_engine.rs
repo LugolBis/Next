@@ -63,10 +63,7 @@ impl VoskEngine {
 
         let model = load_model(&path)?;
         let model = Arc::new(model);
-        self.models
-            .lock()
-            .expect("lock")
-            .insert(key, Arc::clone(&model));
+        self.models.lock().expect("lock").insert(key, Arc::clone(&model));
         Ok(model)
     }
 
@@ -77,9 +74,9 @@ impl VoskEngine {
 }
 
 fn load_model(path: &PathBuf) -> NextResult<Model> {
-    let as_str = path.to_str().ok_or_else(|| {
-        NextError::ServiceUnavailable("Chemin du modèle de reconnaissance illisible.".into())
-    })?;
+    let as_str = path
+        .to_str()
+        .ok_or_else(|| NextError::ServiceUnavailable("Chemin du modèle de reconnaissance illisible.".into()))?;
     Model::new(as_str).ok_or_else(|| {
         NextError::ServiceUnavailable(format!(
             "Le modèle de reconnaissance vocale n'a pas pu être chargé ({as_str}). \
@@ -127,7 +124,12 @@ impl Recognizer for VoskSession {
     fn accept(&mut self, samples: &[i16]) -> NextResult<Option<Transcript>> {
         match self.recognizer.accept_waveform(samples) {
             Ok(DecodingState::Finalized) => {
-                let text = self.recognizer.result().single().map(|r| r.text.to_string()).unwrap_or_default();
+                let text = self
+                    .recognizer
+                    .result()
+                    .single()
+                    .map(|r| r.text.to_string())
+                    .unwrap_or_default();
                 self.last_partial.clear();
                 Ok((!text.trim().is_empty()).then(|| Transcript::final_text(text)))
             }

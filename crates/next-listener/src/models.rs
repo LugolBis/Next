@@ -108,11 +108,7 @@ impl ModelCatalog {
         self.packs
             .iter()
             .find(|pack| normalize_tag(&pack.language) == wanted)
-            .or_else(|| {
-                self.packs
-                    .iter()
-                    .find(|pack| same_language(&pack.language, &wanted))
-            })
+            .or_else(|| self.packs.iter().find(|pack| same_language(&pack.language, &wanted)))
     }
 
     /// Every language the catalogue covers, for the editor's dropdown.
@@ -204,18 +200,15 @@ impl ModelStore {
             return Ok(target);
         }
 
-        std::fs::create_dir_all(&self.root).map_err(|e| {
-            NextError::ServiceUnavailable(format!("Impossible de créer le dossier des modèles : {e}"))
-        })?;
+        std::fs::create_dir_all(&self.root)
+            .map_err(|e| NextError::ServiceUnavailable(format!("Impossible de créer le dossier des modèles : {e}")))?;
 
         let archive = self.root.join(format!("{}.zip", pack.directory));
         let download_progress: OnProgress = {
             let on_progress = Arc::clone(&on_progress);
             Arc::new(move |percent| on_progress((percent as u32 * 90 / 100) as u8))
         };
-        self.downloader
-            .download(&pack.url, &archive, download_progress)
-            .await?;
+        self.downloader.download(&pack.url, &archive, download_progress).await?;
 
         on_progress(90);
         let root = self.root.clone();
@@ -247,10 +240,10 @@ impl ModelStore {
 /// Vosk archives hold a single top-level directory, which is usually the model's name. The entries are
 /// re-rooted onto `directory` so the layout is the same whatever the archive calls its top level.
 fn unpack(archive: &Path, root: &Path, directory: &str) -> NextResult<PathBuf> {
-    let file = std::fs::File::open(archive)
-        .map_err(|e| NextError::ServiceUnavailable(format!("Archive illisible : {e}")))?;
-    let mut zip = zip::ZipArchive::new(file)
-        .map_err(|e| NextError::ServiceUnavailable(format!("Archive invalide : {e}")))?;
+    let file =
+        std::fs::File::open(archive).map_err(|e| NextError::ServiceUnavailable(format!("Archive illisible : {e}")))?;
+    let mut zip =
+        zip::ZipArchive::new(file).map_err(|e| NextError::ServiceUnavailable(format!("Archive invalide : {e}")))?;
 
     let staging = root.join(format!(".{directory}.unpacking"));
     let _ = std::fs::remove_dir_all(&staging);

@@ -121,7 +121,10 @@ impl ServiceCall {
 
     /// Raw value of `name`, ignoring a blank one (the editor stores empty strings for cleared fields).
     pub fn param(&self, name: &str) -> Option<&str> {
-        self.params.get(name).map(String::as_str).filter(|v| !v.trim().is_empty())
+        self.params
+            .get(name)
+            .map(String::as_str)
+            .filter(|v| !v.trim().is_empty())
     }
 
     /// Nested steps of `slot`, or an empty slice.

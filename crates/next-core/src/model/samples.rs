@@ -45,10 +45,7 @@ impl SampleActivities {
                     .storing("DONE")
                     .with_slot(
                         "body",
-                        vec![
-                            say("Round $I"),
-                            ServiceCall::new("wait").with_param("seconds", "0.5"),
-                        ],
+                        vec![say("Round $I"), ServiceCall::new("wait").with_param("seconds", "0.5")],
                     )
                     .with_slot(
                         "stopWhen",

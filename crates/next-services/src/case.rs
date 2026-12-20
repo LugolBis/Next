@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use next_core::expr::{Expr, ExpressionParser, ExpressionEvaluator, MatchOperator, Value};
+use next_core::expr::{Expr, ExpressionEvaluator, ExpressionParser, MatchOperator, Value};
 use next_core::model::ServiceCall;
 use next_core::service::{
-    ExecutionContext, NextError, NextResult, NextService, ParamSpec, ParamType, ServiceOutput, ServiceParams,
-    SlotSpec, StepCheck,
+    ExecutionContext, NextError, NextResult, NextService, ParamSpec, ParamType, ServiceOutput, ServiceParams, SlotSpec,
+    StepCheck,
 };
 use next_core::time::Clock;
 
@@ -154,8 +154,9 @@ impl NextService for CaseService {
 
         let operands = match params.non_blank(OPERANDS) {
             None => Vec::new(),
-            Some(raw) => ExpressionParser::parse_list(raw)
-                .map_err(|e| NextError::invalid_parameter(OPERANDS, e.to_string()))?,
+            Some(raw) => {
+                ExpressionParser::parse_list(raw).map_err(|e| NextError::invalid_parameter(OPERANDS, e.to_string()))?
+            }
         };
         if let Some(message) = operator.arity_error(operands.len()) {
             return Err(NextError::invalid_parameter(OPERANDS, message));

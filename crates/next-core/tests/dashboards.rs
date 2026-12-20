@@ -100,11 +100,7 @@ async fn every_widget_is_computed_and_formatted_on_the_bi_side() {
         .as_ref()
         .expect("une note")
         .contains("Aucune valeur"));
-    assert!(result.widgets[5]
-        .note
-        .as_ref()
-        .expect("une note")
-        .contains("incomplet"));
+    assert!(result.widgets[5].note.as_ref().expect("une note").contains("incomplet"));
 }
 
 #[tokio::test]

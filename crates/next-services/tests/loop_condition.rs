@@ -106,10 +106,7 @@ async fn times_repeats_as_many_times_as_asked_then_carries_on() {
     .await;
 
     assert!(events.ok());
-    assert_eq!(
-        trace,
-        vec!["I=1,J=null", "I=2,J=null", "I=3,J=null", "I=null,J=null"]
-    );
+    assert_eq!(trace, vec!["I=1,J=null", "I=2,J=null", "I=3,J=null", "I=null,J=null"]);
     assert_eq!(events.iterations(), vec![1, 2, 3]);
     assert!(
         outputs(&events).contains(&Some("3".to_string())),

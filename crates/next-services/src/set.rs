@@ -67,7 +67,10 @@ impl NextService for SetService {
 
     fn parameters(&self) -> Vec<ParamSpec> {
         vec![
-            ParamSpec::new(VARIABLE, "Nom de la variable à définir ou écraser, sans « $ ». Ex. TOTAL"),
+            ParamSpec::new(
+                VARIABLE,
+                "Nom de la variable à définir ou écraser, sans « $ ». Ex. TOTAL",
+            ),
             ParamSpec::new(
                 EXPRESSION,
                 "Valeur calculée. Ex. $N + 1  ·  upper($NOM)  ·  time($T1) - time($T0)  ·  \"Bonjour \" + $NOM",

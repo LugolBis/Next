@@ -39,9 +39,7 @@ use super::variable_resolver::VariableResolver;
 use crate::model::{Activity, ServiceCall, StepTree};
 use crate::permission::PermissionChecker;
 use crate::registry::ServiceRegistry;
-use crate::service::{
-    BlockRunner, ExecutionContext, NextError, NextResult, NextService, ServiceOutput, ServiceParams,
-};
+use crate::service::{BlockRunner, ExecutionContext, NextError, NextResult, NextService, ServiceOutput, ServiceParams};
 use crate::time::{Clock, SystemClock};
 
 /// Runs activities. Cheap to clone-share behind an [`Arc`].
@@ -223,12 +221,10 @@ impl Execution {
                         .is_some_and(|child| child == &error);
                     // Resuming is offered only for the original error (not its cascading echoes) and when
                     // no enclosing block is going to handle it itself (a `retry` with attempts left).
-                    let absorbed = self
-                        .running
-                        .lock()
-                        .expect("lock")
-                        .iter()
-                        .any(|other| !Arc::ptr_eq(other, block) && other.handles_child_errors.load(Ordering::SeqCst));
+                    let absorbed =
+                        self.running.lock().expect("lock").iter().any(|other| {
+                            !Arc::ptr_eq(other, block) && other.handles_child_errors.load(Ordering::SeqCst)
+                        });
                     let handler = self.on_failure.as_ref().filter(|_| !nested && !absorbed);
 
                     let _ = self.events.send(ExecutionEvent::StepFailed {
@@ -258,11 +254,7 @@ impl Execution {
     }
 
     /// Never panics: every error becomes an `Err`.
-    async fn execute_step(
-        self: &Arc<Self>,
-        step: &ServiceCall,
-        block: &Arc<BlockState>,
-    ) -> NextResult<ServiceOutput> {
+    async fn execute_step(self: &Arc<Self>, step: &ServiceCall, block: &Arc<BlockState>) -> NextResult<ServiceOutput> {
         let service = self.registry.require(&step.service_id)?;
         self.check_permissions(service.as_ref())?;
         let params = ServiceParams::new(self.resolve_params(service.as_ref(), step)?);
@@ -290,22 +282,19 @@ impl Execution {
         Ok(())
     }
 
-    fn resolve_params(
-        &self,
-        service: &dyn NextService,
-        step: &ServiceCall,
-    ) -> NextResult<BTreeMap<String, String>> {
+    fn resolve_params(&self, service: &dyn NextService, step: &ServiceCall) -> NextResult<BTreeMap<String, String>> {
         let variables = self.variables.lock().expect("lock").clone();
         let mut resolved = BTreeMap::new();
         for spec in service.parameters() {
-            let raw = match step.param(&spec.name).map(str::to_string).or(spec.default_value.clone()) {
+            let raw = match step
+                .param(&spec.name)
+                .map(str::to_string)
+                .or(spec.default_value.clone())
+            {
                 Some(raw) => raw,
                 None => {
                     if spec.required {
-                        return Err(NextError::invalid_parameter(
-                            &spec.name,
-                            "valeur obligatoire manquante",
-                        ));
+                        return Err(NextError::invalid_parameter(&spec.name, "valeur obligatoire manquante"));
                     }
                     continue;
                 }

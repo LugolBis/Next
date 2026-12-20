@@ -19,7 +19,7 @@ struct Granted(Vec<&'static str>);
 
 impl PermissionChecker for Granted {
     fn is_granted(&self, permission: &str) -> bool {
-        self.0.iter().any(|granted| *granted == permission)
+        self.0.contains(&permission)
     }
 }
 
@@ -147,19 +147,18 @@ async fn a_missing_permission_fails_before_the_service_is_called() {
         ..Activity::named("t")
     };
 
-    let denied = run_with(
-        vec![Arc::new(microphone)],
-        Arc::new(Granted(vec![])),
-        activity.clone(),
-    )
-    .await;
+    let denied = run_with(vec![Arc::new(microphone)], Arc::new(Granted(vec![])), activity.clone()).await;
     assert!(matches!(only_error(&denied), NextError::PermissionDenied(_)));
 
-    let registry = Arc::new(ServiceRegistry::new(vec![Arc::new(
-        ScriptedService::bare("listener").requiring("RECORD_AUDIO"),
-    ) as Arc<dyn NextService>]));
+    let registry =
+        Arc::new(ServiceRegistry::new(vec![
+            Arc::new(ScriptedService::bare("listener").requiring("RECORD_AUDIO")) as Arc<dyn NextService>,
+        ]));
     let refusing = ActivityEngine::new(Arc::clone(&registry), Arc::new(Granted(vec![])));
-    assert_eq!(refusing.missing_permissions(&activity), vec!["RECORD_AUDIO".to_string()]);
+    assert_eq!(
+        refusing.missing_permissions(&activity),
+        vec!["RECORD_AUDIO".to_string()]
+    );
     let granting = ActivityEngine::new(registry, Arc::new(Granted(vec!["RECORD_AUDIO"])));
     assert!(granting.missing_permissions(&activity).is_empty());
 }

@@ -93,7 +93,10 @@ impl DashboardRepository for JsonDashboardRepository {
     }
 
     async fn save(&self, dashboard: Dashboard) -> NextResult<()> {
-        self.store.upsert(dashboard).await.map_err(NextError::ServiceUnavailable)
+        self.store
+            .upsert(dashboard)
+            .await
+            .map_err(NextError::ServiceUnavailable)
     }
 
     async fn delete(&self, id: &str) -> NextResult<()> {

@@ -100,7 +100,11 @@ pub mod scripted {
     impl SpeechRecognizer for ScriptedRecognizer {
         fn open(&self, _language: &str, _sample_rate: u32, _keywords: &[String]) -> NextResult<Box<dyn Recognizer>> {
             let mut script = self.script.lock().expect("lock");
-            let session = if script.is_empty() { Vec::new() } else { script.remove(0) };
+            let session = if script.is_empty() {
+                Vec::new()
+            } else {
+                script.remove(0)
+            };
             Ok(Box::new(ScriptedSession {
                 remaining: session.into_iter().collect(),
             }))
