@@ -68,6 +68,14 @@ impl AppPaths {
                 return Self::rooted(root);
             }
         }
+        #[cfg(target_os = "ios")]
+        {
+            // The sandbox's `Library/Application Support`: kept across updates, excluded from the
+            // photo-style backups, and the place iOS expects an app's own data to live.
+            if let Some(home) = std::env::var_os("HOME") {
+                return Self::rooted(PathBuf::from(home).join("Library/Application Support/Next"));
+            }
+        }
         let base = std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))

@@ -31,7 +31,7 @@ pub use clock::ClockService;
 pub use condition::ConditionService;
 pub use dashboard::{DashBoardService, DashboardSource};
 pub use exception::ExceptionService;
-pub use listener::ListenerService;
+pub use listener::{ListenerDeps, ListenerService};
 pub use loop_service::LoopService;
 pub use match_service::MatchService;
 pub use retry::RetryService;

@@ -19,7 +19,7 @@ use crate::permissions::PlatformPermissions;
 use crate::vibration::Vibrator;
 
 /// The fully qualified name of the Java shim the app bundles.
-const SHIM: &str = "com/next/app/NextBackgroundService";
+const SHIM: &str = "dev/dioxus/main/NextBackgroundService";
 
 /// Runs `action` with the JNI environment and the app `Context`, or returns `None` when the process has
 /// no Android context (which only happens in a unit test).
