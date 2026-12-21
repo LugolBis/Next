@@ -68,7 +68,7 @@ The full, always-current catalogue - parameters, types, defaults, slots, permiss
 |---|---|---|
 | **Android** | Release (recommended) | 📦 [**Latest release**](https://github.com/LugolBis/Next/releases/latest) → `Next-<version>.apk` from *Assets* |
 | **Android** | Bleeding edge | 🛠️ [**Latest build**](https://github.com/LugolBis/Next/actions/workflows/build.yml?query=branch%3Amain) → newest green run → *Artifacts* → `next-android` |
-| **iOS** | Release | 📦 Same release page → `Next-<version>.ipa`, installed with Apple Configurator, Xcode or your distribution tool |
+| **iOS** | Release | 📦 Same release page → `Next-<version>-unsigned.ipa`, which you sign yourself when installing it (below) |
 
 > **Replace the placeholders once.** The links in this README point to `LugolBis/Next`. After forking or cloning, run
 > `sed -i 's#LugolBis/Next#your-user/your-repo#g' README.md`.
@@ -83,7 +83,22 @@ The full, always-current catalogue - parameters, types, defaults, slots, permiss
 
 **Install it on iOS**
 
-An `.ipa` is not a double-click install: Apple requires a provisioning profile that names your device. Use Apple Configurator, Xcode (*Devices and Simulators → Installed Apps → +*) or an MDM. The release `.ipa` is signed with the project's own certificate; to install it on your own devices you will usually rebuild it with yours - see [CI/CD and fork notes](#cicd-and-fork-notes).
+iOS only runs signed applications, and signing for *other people's* devices needs a paid Apple Developer account. Next publishes an **unsigned** `.ipa` instead: you sign it for **your own** devices, for free, with any Apple ID.
+
+1. Install [Sideloadly](https://sideloadly.io) (Windows / macOS) or [AltStore](https://altstore.io), or use Xcode on a Mac. From Linux, [AltServer-Linux](https://github.com/NyaMisty/AltServer-Linux) or [Sideloader](https://github.com/Dadoum/Sideloader) do the same job.
+2. Plug the iPhone in, drop `Next-<version>-unsigned.ipa` on the tool, sign in with your Apple ID.
+3. On the phone: *Settings → General → VPN & Device Management* → trust your developer certificate.
+4. Allow the **microphone** on first run, then download your language pack from the editor.
+
+What a free Apple ID costs you, in practice:
+
+- **The app stops opening after 7 days.** Re-install it the same way to get another week; re-signing with the **same Apple ID** updates it in place and keeps your data. Switching to a different Apple ID means deleting the app first, which deletes its data - export a backup before you do that.
+- **Three sideloaded apps per device**, and only devices you control.
+- **You cannot give the signed app to anyone else** - they repeat these steps with their own Apple ID.
+
+A paid account ($99/year) stretches the expiry to a year and lets you distribute to other people; the pipeline already knows how to use one if you ever add it ([CI/CD and fork notes](#cicd-and-fork-notes)). Nothing else here needs it.
+
+> **No app store is involved, on either platform.** Next is not on Google Play or the App Store, and nothing here requires an account with either.
 
 *Requirements: Android 8.0+ (API 26) or iOS 15+. A real device is strongly recommended - the microphone and the voice are the point.*
 
@@ -249,7 +264,7 @@ Everything Next records is yours and stays on the phone: `activities.json`, `das
 | Must not change | Android | iOS |
 |---|---|---|
 | The identifier | `com.next.app` (`[bundle] identifier` in `Dioxus.toml`) | the same bundle identifier |
-| The signature | the same signing key for every build you distribute | the same certificate and provisioning profile |
+| The signature | the same signing key for every build you distribute | the same signing team - the same Apple ID for a sideloaded build, the same certificate for a distributed one |
 | The direction of the version | `versionCode` only ever increases | `CFBundleVersion` only ever increases |
 
 The pipeline enforces all three and prints the certificate fingerprint in the run summary, so you can check that a release is signed with the key the previous one used.
@@ -371,8 +386,8 @@ Everything lives in [`.github/workflows/build.yml`](.github/workflows/build.yml)
 |---|---|---|
 | **Vérifications** | every push and PR | `cargo fmt --check`, `cargo clippy -D warnings`, the whole test suite, and the persistence guard rails (no destructive migration, identifier unchanged, backup still declared) |
 | **Documentation** | push to `main` | Regenerates the skill from `next-catalog` and commits it if it moved |
-| **Android** | every push and PR | Fetches the NDK and `libvosk`, builds the APK with `dx`, signs it, then **verifies** the identifier, the `versionCode` and the certificate fingerprint. Release builds also produce an `.aab`. |
-| **iOS** | every push and PR | Builds the app with `dx` on macOS; with the signing secrets, signs it and packages an `.ipa` |
+| **Android** | every push and PR | Fetches the NDK and `libvosk`, builds the APK with `dx`, signs it, then **verifies** the identifier, the `versionCode` and the certificate fingerprint |
+| **iOS** | every push and PR | Builds the app with `dx` on macOS and packages an **unsigned** `.ipa`; with an Apple certificate in the secrets, signs it instead |
 | **Release** | tag `vX.Y.Z` | Attaches every package to a GitHub Release |
 
 `versionName` comes from the tag (`v1.2.0` → `1.2.0`), or from the workspace version plus `-dev.<run>`; `versionCode` is the workflow run number, so it only ever increases.
@@ -389,10 +404,11 @@ Everything lives in [`.github/workflows/build.yml`](.github/workflows/build.yml)
    base64 -w0 next.keystore        # macOS: base64 -i next.keystore
    ```
    Secrets (*Settings → Secrets and variables → Actions*): `ANDROID_KEYSTORE_BASE64` (the output above), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. **Back the keystore up somewhere safe.** Losing it means no one can ever update your app in place.
-5. **For iOS, add your Apple signing material** as secrets: `IOS_CERTIFICATE_BASE64` (a `.p12` distribution certificate), `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64` (a `.mobileprovision` for `com.next.app`, or for your own identifier). Without them the iOS job still **builds** - it just publishes no `.ipa`.
+5. **iOS needs nothing.** The job builds and publishes an unsigned `.ipa` on every push, which anyone installs on their own device with a free Apple ID. If you later buy an Apple Developer account, add `IOS_CERTIFICATE_BASE64` (a `.p12` distribution certificate), `IOS_CERTIFICATE_PASSWORD` and `IOS_PROVISIONING_PROFILE_BASE64`; the job then signs the package itself and drops the `-unsigned` suffix.
 6. **For offline recognition on iOS,** set the repository variable `VOSK_IOS_URL` to the Vosk iOS archive you want linked. Without it the iOS app is built without the `vosk` feature and says so in the run summary.
 7. **Shipping under your own name?** Change `[bundle] identifier` in `Dioxus.toml` **and** the `APP_ID` of the workflow. Remember that a new identifier is a new application: it installs beside Next instead of updating it.
-8. **Publish a version:** `git tag v1.0.0 && git push origin v1.0.0`.
+8. **Play Store?** Not needed, and not configured: the pipeline builds no `.aab`, since an App Bundle cannot be installed directly and only serves Google Play. Add `--package-types aab` to the Android job's `dx bundle` call if you ever publish there.
+9. **Publish a version:** `git tag v1.0.0 && git push origin v1.0.0`.
 
 ### Subtleties worth knowing
 
@@ -403,4 +419,5 @@ Everything lives in [`.github/workflows/build.yml`](.github/workflows/build.yml)
 - **Database guard rails - keep them.** The build fails if `database.rs` grows a `DROP TABLE` or a `DELETE FROM`, and a test fails if the schema version moves without a migration. Both exist so that an update never starts from an empty database.
 - **`libvosk` is fetched, not vendored.** Android takes it from the published AAR on Maven Central (`VOSK_ANDROID_VERSION`); iOS takes it from `VOSK_IOS_URL`. Recognition itself never leaves the phone - only the build downloads anything.
 - **Foreground-service type.** A service of yours needing something other than `microphone` is a manifest change, not a CI one - but it is the first thing to check if a background run is refused on Android 14+.
+- **The 7-day iOS expiry is Apple's, not a bug.** A free Apple ID signs a development build, which the system refuses to launch after a week. Re-installing it from the same Apple ID keeps the data; a different Apple ID is a different signing team, and the app has to be deleted first.
 - **The iOS job needs a macOS runner,** which is the slowest and most expensive part of the pipeline. It still runs on every push: a mobile app that only compiles for one of its two platforms is how a port rots.

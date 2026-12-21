@@ -1,9 +1,14 @@
 # La pipeline de Next : vérifications, documentation, puis des applications installables pour Android
 # et iOS.
 #
-#   push / pull_request  → vérifications + APK debug (installable, signé avec la clé de développement)
-#   tag vX.Y.Z           → APK + AAB release, IPA iOS, et une GitHub Release qui les publie
+#   push / pull_request  → vérifications, APK Android signé, et un paquet iOS à installer soi-même
+#   tag vX.Y.Z           → les mêmes paquets, en release, attachés à une GitHub Release
 #   workflow_dispatch    → même chose à la demande
+#
+# Aucun magasin d'applications n'est nécessaire : l'APK s'installe directement, et l'IPA se signe sur
+# votre machine avec un identifiant Apple gratuit (voir le README, § iOS). Il n'y a donc ni AAB (qui ne
+# sert qu'au Play Store) ni certificat de distribution Apple ici ; le job iOS sait s'en servir si vous
+# en ajoutez un jour, et s'en passe sinon.
 #
 # CONTINUITÉ DES DONNÉES (lire avant de toucher à la signature ou à l'identifiant)
 #   Android n'installe une mise à jour « par-dessus » que si l'identifiant ET la clé de signature sont
@@ -22,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: "Construire aussi les paquets release (APK, AAB, IPA)"
+        description: "Construire les paquets en mode release (optimisés)"
         type: boolean
         default: false
 
@@ -129,7 +134,7 @@ jobs:
           git push
 
   # ─────────────────────────────────────────────────────────────────────────────────────────────────
-  # 3. Android : un APK debug à chaque push, un APK + un AAB release sur tag.
+  # 3. Android : un APK signé à chaque push, en release sur tag. Installable sans magasin.
   # ─────────────────────────────────────────────────────────────────────────────────────────────────
   android:
     name: Android
@@ -236,12 +241,6 @@ jobs:
           dx "${args[@]}"
           find target -name '*.apk' -print
 
-      - name: Construire l'AAB (release, pour le Play Store)
-        if: env.RELEASE == 'true'
-        run: |
-          dx bundle --package next-app --platform android --features mobile,device --release --package-types aab
-          find target -name '*.aab' -print
-
       - name: Signer et nommer les paquets
         if: env.SIGNED == 'true'
         env:
@@ -256,11 +255,6 @@ jobs:
               --ks "$KEYSTORE_FILE" --ks-pass "pass:$KEYSTORE_PASSWORD" \
               --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" \
               --out "dist/Next-${VERSION_NAME}.apk" "$RUNNER_TEMP/aligned.apk"
-            break
-          done
-          for aab in $(find target -name '*.aab'); do
-            jarsigner -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" \
-              -keypass "$KEY_PASSWORD" -signedjar "dist/Next-${VERSION_NAME}.aab" "$aab" "$KEY_ALIAS"
             break
           done
           ls -l dist
@@ -299,7 +293,8 @@ jobs:
           retention-days: 30
 
   # ─────────────────────────────────────────────────────────────────────────────────────────────────
-  # 4. iOS : la compilation est vérifiée à chaque push ; l'IPA n'existe qu'avec un certificat Apple.
+  # 4. iOS : un paquet à chaque push. Sans compte Apple payant, il sort NON SIGNÉ — c'est normal, et
+  #    c'est signable chez vous avec un identifiant Apple gratuit (README, § iOS).
   # ─────────────────────────────────────────────────────────────────────────────────────────────────
   ios:
     name: iOS
@@ -370,8 +365,9 @@ jobs:
       # Signature : certificat de distribution + profil de provisionnement, tous deux en secrets. Le
       # profil doit porter le MÊME bundle identifier à chaque version, sinon iOS installe une seconde
       # application au lieu de mettre à jour la première.
-      - name: Préparer la signature
-        if: env.RELEASE == 'true'
+      # Signature Apple : entièrement facultative. Sans secrets, l'étape suivante empaquette l'app telle
+      # quelle et c'est l'utilisateur qui la signe, avec son propre identifiant Apple.
+      - name: Préparer la signature (si un certificat Apple est configuré)
         env:
           CERT_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
           CERT_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
@@ -379,7 +375,7 @@ jobs:
         run: |
           if [ -z "$CERT_BASE64" ] || [ -z "$PROFILE_BASE64" ]; then
             echo "SIGNED=false" >> "$GITHUB_ENV"
-            echo "::warning::Secrets iOS absents : pas d'IPA (voir le README, § iOS)."
+            echo "Pas de certificat Apple : l'IPA sera publié non signé, à signer sur votre machine."
             exit 0
           fi
           keychain="$RUNNER_TEMP/next.keychain-db"
@@ -420,8 +416,29 @@ jobs:
             echo "- Version : \`${VERSION_NAME}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publier l'IPA
-        if: env.SIGNED == 'true'
+      # Un IPA est une archive zip qui contient `Payload/<app>`. Non signé, aucun iPhone ne l'installe
+      # tel quel : c'est Sideloadly, AltStore ou Xcode qui le signent avec VOTRE identifiant Apple, au
+      # moment de l'installation. Le nom le dit, pour que personne ne s'y trompe.
+      - name: Empaqueter l'IPA non signé
+        if: env.SIGNED != 'true'
+        run: |
+          app="$(find target -maxdepth 6 -name '*.app' | head -1)"
+          [ -n "$app" ] || { echo "::error::Aucun bundle .app produit."; exit 1; }
+          mkdir -p "$RUNNER_TEMP/Payload" dist
+          cp -R "$app" "$RUNNER_TEMP/Payload/"
+          (cd "$RUNNER_TEMP" && zip -qry "$GITHUB_WORKSPACE/dist/Next-${VERSION_NAME}-unsigned.ipa" Payload)
+          {
+            echo "### Paquet iOS (non signé)"
+            echo ""
+            echo "- Version : \`${VERSION_NAME}\`"
+            echo "- Reconnaissance hors-ligne : \`$FEATURES\`"
+            echo "- À signer à l'installation avec votre identifiant Apple (Sideloadly, AltStore ou Xcode)."
+            echo "- Bundle identifier : \`$APP_ID\`. L'outil de sideloading le remplace parfois par le sien ;"
+            echo "  s'il le fait, gardez TOUJOURS le même, sinon iOS installe une seconde application au lieu"
+            echo "  de mettre à jour la première, et les données de l'ancienne deviennent inaccessibles."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publier le paquet iOS
         uses: actions/upload-artifact@v4
         with:
           name: next-ios
@@ -451,7 +468,7 @@ jobs:
       - name: Vérifier que les paquets sont là
         run: |
           if ! ls packages/* >/dev/null 2>&1; then
-            echo "::error::Aucun paquet à publier : les secrets de signature manquent (voir le README, § Signature)."
+            echo "::error::Aucun paquet à publier : la clé Android manque (voir le README, § Fork checklist)."
             exit 1
           fi
           ls -l packages
@@ -465,10 +482,12 @@ jobs:
           body: |
             ## Installation
 
-            **Android** — téléchargez le `.apk` et ouvrez-le sur le téléphone. Installez-le **par-dessus**
-            la version précédente : vos activities, dashboards et runs sont conservés (même identifiant,
-            même clé de signature). Le `.aab` ne sert qu'au Play Store.
+            **Android** — téléchargez le `.apk` et ouvrez-le sur le téléphone. Aucun magasin requis.
+            Installez-le **par-dessus** la version précédente : vos activities, dashboards et runs sont
+            conservés (même identifiant, même clé de signature).
 
-            **iOS** — installez le `.ipa` avec Apple Configurator, Xcode ou votre outil de distribution.
-            Le profil de provisionnement doit porter le même bundle identifier que la version déjà
-            installée, sinon iOS crée une seconde application au lieu de mettre à jour la première.
+            **iOS** — le `.ipa` est **non signé** : Apple ne laisse installer que des applications signées,
+            et signer pour d'autres appareils que les siens demande un compte payant. Avec un identifiant
+            Apple gratuit vous pouvez l'installer **sur vos propres appareils**, via Sideloadly, AltStore
+            ou Xcode, qui le signent au passage. L'application cesse alors de s'ouvrir au bout de 7 jours
+            et il faut la réinstaller : resignée avec le MÊME identifiant Apple, elle garde ses données.
