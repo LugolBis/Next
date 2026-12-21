@@ -333,8 +333,10 @@ jobs:
           VOSK_IOS_URL: ${{ vars.VOSK_IOS_URL }}
         run: |
           if [ -z "$VOSK_IOS_URL" ]; then
-            echo "FEATURES=mobile" >> "$GITHUB_ENV"
-            echo "::warning::Variable VOSK_IOS_URL absente : build iOS SANS reconnaissance hors-ligne (voir le README, § iOS)."
+            # Le micro, la voix et les téléchargements restent là : seul le moteur de reconnaissance
+            # manque, donc seul le service `listener` répondra « indisponible ».
+            echo "FEATURES=mobile,next-platform/device" >> "$GITHUB_ENV"
+            echo "::warning::Variable VOSK_IOS_URL absente : build iOS SANS moteur de reconnaissance (voir le README, § iOS)."
             exit 0
           fi
           mkdir -p "$RUNNER_TEMP/vosk" && cd "$RUNNER_TEMP/vosk"

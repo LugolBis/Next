@@ -15,6 +15,7 @@
 <p align="center">
   <a href="#getting-started">Getting Started</a> ·
   <a href="#your-data">Your data</a> ·
+  <a href="#ios-what-works-and-what-does-not">iOS limits</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#cicd-and-fork-notes">CI/CD &amp; fork notes</a>
 </p>
@@ -28,11 +29,11 @@ How fast do you *really* react? Say "next" and Next tells you, to the millisecon
 ## Why you'll like it
 
 - 🧩 **Compose, don't code.** Build an activity by stacking services in a visual editor. Variables (`$T0`, `$WORD`) flow from one step to the next.
-- 🎙️ **Always listening, always offline.** Recognition runs on the device through an open-source engine (Vosk), on a language pack you install once. No speech service, no network call while listening. On Android a foreground service keeps it alive with the screen locked; on iOS the audio background mode does.
+- 🎙️ **Always listening, always offline.** Recognition runs on the device through an open-source engine (Vosk), on a language pack you install once. No speech service, no network call while listening. On Android a foreground service of type `microphone` keeps it alive with the screen locked; on iOS the ground is shakier - read [iOS: what works and what does not](#ios-what-works-and-what-does-not).
 - 📊 **Analytics built in.** Persist any variable of any run, then explore min / max / average / median, deltas between timestamps and run cadence on custom dashboards.
 - 🔒 **Private by design.** Everything stays on your device (JSON + SQLite). One tap exports a full backup.
 - 🔌 **Truly extensible.** A new service is **one Rust type and one line of wiring**. No core changes.
-- 📱 **One codebase, two phones.** The same Rust builds the Android and the iOS app; only a manifest, a plist and one small Java shim are platform-specific.
+- 📱 **One codebase, two phones.** The same Rust builds the Android and the iOS app; only a manifest, a plist and one small Java shim are platform-specific. Android is the platform this was written for and tested on; iOS is a port with [known limits](#ios-what-works-and-what-does-not).
 - 🚀 **CI included.** Every push builds and tests; every tag publishes installable packages for both platforms.
 - 📦 **Update safe.** A new version installs over the old one and keeps your activities, dashboards and runs - see [Your data](#your-data).
 - 🔁 **Loops and conditions.** Nest blocks, repeat steps N times or until a condition holds, with real variable scoping and a small expression language (casts, arithmetic, comparisons).
@@ -97,6 +98,8 @@ What a free Apple ID costs you, in practice:
 - **You cannot give the signed app to anyone else** - they repeat these steps with their own Apple ID.
 
 A paid account ($99/year) stretches the expiry to a year and lets you distribute to other people; the pipeline already knows how to use one if you ever add it ([CI/CD and fork notes](#cicd-and-fork-notes)). Nothing else here needs it.
+
+**Signing is not the only difference.** Several things behave differently, or not at all, on iOS: read [iOS: what works and what does not](#ios-what-works-and-what-does-not) before you rely on the app there.
 
 > **No app store is involved, on either platform.** Next is not on Google Play or the App Store, and nothing here requires an account with either.
 
@@ -277,6 +280,65 @@ The pipeline enforces all three and prints the certificate fingerprint in the ru
 
 ---
 
+## iOS: what works and what does not
+
+Next was written for Android and ported to iOS, and the port is **unfinished in ways you should know about before you depend on it**. Nothing here has been checked on an iPhone: no device and no Mac were used while writing it, so the CI compiling the app is all the assurance there is. Everything in this section is read off the code, not off a phone.
+
+### Distribution
+
+| | Android | iOS |
+|---|---|---|
+| Install from | an `.apk`, directly, no account | an `.ipa` you re-sign yourself, with an Apple ID |
+| Who can install your build | anyone you give the file to | only the devices of whoever signs it |
+| App expires | never | **after 7 days** with a free Apple ID (a year with a paid one) |
+| Apps per device | unlimited | three sideloaded apps with a free Apple ID |
+| Cost | nothing | nothing, or $99/year to lift the two lines above |
+
+This is Apple's rule for every application distributed outside the App Store, not a shortcoming of Next. See [Install the app](#1-install-the-app) for the steps.
+
+### Running with the screen off
+
+This is the biggest gap, and the one that matters most for a listener.
+
+- **Android** declares a foreground service of type `microphone`, with a notification and a wake lock. `AndroidBackgroundSession` starts it when a step needs it, updates its notification with the run's progress, and stops it at the end.
+- **iOS** has no such thing. The app declares `UIBackgroundModes: audio`, which keeps an application alive *only while it is actually capturing audio*. `AppleBackgroundSession` is therefore a set of no-ops, and `is_running()` always answers `false` - which is also why the run controller never pushes a progress update to the system, the thing that keeps Android's notification current.
+
+What follows from that, on iOS:
+
+- **Nothing in the code configures `AVAudioSession`.** The background-audio mode is only granted to an app whose audio session is in a recording category; the port assumes `cpal` sets that up, and that assumption has not been verified. If it turns out to be wrong, capture stops when the screen locks, and setting the category is the fix.
+- **A run without a listening step has nothing holding the app awake.** An activity made of `wait`, `speaker` and `clock` is suspended when you lock the screen or switch apps, and continues when you come back - so its timings are wrong. On Android such a run usually keeps going: a backgrounded process is not frozen the moment the screen locks, though the system may still kill it. Keep screen-off activities built around `listener`.
+- **An interruption can end the capture.** A phone call, Siri, or another app taking the microphone deactivates the audio session; nothing in the port re-activates it afterwards.
+- **Low Power Mode curtails background work** and an application cannot opt out. Android's equivalent - the *"Désactiver l'optimisation de batterie"* shortcut - has no counterpart on iOS, and iOS kills background apps sooner under memory pressure.
+
+### Services that behave differently
+
+| Service | On Android | On iOS |
+|---|---|---|
+| `vibrate` | vibrates for exactly the number of seconds asked, and **Stop** cuts it short | iOS exposes no arbitrary-duration vibration: `AudioServicesPlaySystemSound` plays one fixed tap, so the duration becomes a **count of ~400 ms taps** (`seconds = 1` → 2 taps). The taps cannot be cancelled, and the step still waits the whole duration. |
+| `listener` | Vosk, from the AAR the pipeline fetches | Vosk only when the repository variable `VOSK_IOS_URL` points at an iOS build of the library. Without it the app still has its microphone, its voice and its downloads, but **no recognition engine**: every `listener` step fails with *"indisponible"*, which makes most activities useless. The run summary of each iOS build says which of the two you got. |
+| `speaker` | Android text-to-speech | `AVSpeechSynthesizer`, through the `tts` crate. Which voices exist, and in which languages, is up to the device. |
+
+### Permissions
+
+`ApplePermissions::is_granted` answers `true` for everything, because Apple raises the microphone prompt from `AVAudioSession` when capture starts rather than from an API the engine can ask ahead of time. Two consequences:
+
+- The engine's pre-run permission check does nothing on iOS. A refused microphone surfaces **during** the run, as a service error, instead of as a permission screen before it.
+- The *"Ouvrir les paramètres de l'application"* button does nothing on iOS: `open_app_settings` needs `UIApplication`, which nothing wires yet. Send people to *Settings → Next* by hand.
+
+### Your data on iOS
+
+The container is sealed on purpose (`UIFileSharingEnabled` is `false`): the activities, the dashboards and the SQLite database cannot be pulled over a cable the way `Android/data/com.next.app/files` can. The in-app **Export backup** is the only way out, and iCloud is what backs it up. Re-signing with the *same* Apple ID keeps everything; a different Apple ID means deleting the app first, which deletes its data - see [Your data](#your-data).
+
+### Reach
+
+arm64 devices, iOS 15 and up. The published package carries no simulator slice, and Next is not on the App Store.
+
+### If you want to close these gaps
+
+In rough order of how much they matter: set the `AVAudioSession` category and reactivate it after an interruption; give `AppleBackgroundSession` something real to hold and to report; wire `open_app_settings` through `UIApplication`; pin an iOS build of `libvosk` in `VOSK_IOS_URL`; and then run the thing on an actual iPhone, which is the only way any of the above gets confirmed.
+
+---
+
 ## Architecture
 
 Next is service-oriented: the app knows **a contract**, not a list of features. Services plug into a registry; an engine runs them in order and threads variables between them; everything the UI shows comes from a small set of local stores.
@@ -387,7 +449,7 @@ Everything lives in [`.github/workflows/build.yml`](.github/workflows/build.yml)
 | **Vérifications** | every push and PR | `cargo fmt --check`, `cargo clippy -D warnings`, the whole test suite, and the persistence guard rails (no destructive migration, identifier unchanged, backup still declared) |
 | **Documentation** | push to `main` | Regenerates the skill from `next-catalog` and commits it if it moved |
 | **Android** | every push and PR | Fetches the NDK and `libvosk`, builds the APK with `dx`, signs it, then **verifies** the identifier, the `versionCode` and the certificate fingerprint |
-| **iOS** | every push and PR | Builds the app with `dx` on macOS and packages an **unsigned** `.ipa`; with an Apple certificate in the secrets, signs it instead |
+| **iOS** | every push and PR | Builds the app with `dx` on macOS and packages an **unsigned** `.ipa`; with an Apple certificate in the secrets, signs it instead. It compiles the port - it does not prove it works, see [iOS limits](#ios-what-works-and-what-does-not) |
 | **Release** | tag `vX.Y.Z` | Attaches every package to a GitHub Release |
 
 `versionName` comes from the tag (`v1.2.0` → `1.2.0`), or from the workspace version plus `-dev.<run>`; `versionCode` is the workflow run number, so it only ever increases.
@@ -420,4 +482,5 @@ Everything lives in [`.github/workflows/build.yml`](.github/workflows/build.yml)
 - **`libvosk` is fetched, not vendored.** Android takes it from the published AAR on Maven Central (`VOSK_ANDROID_VERSION`); iOS takes it from `VOSK_IOS_URL`. Recognition itself never leaves the phone - only the build downloads anything.
 - **Foreground-service type.** A service of yours needing something other than `microphone` is a manifest change, not a CI one - but it is the first thing to check if a background run is refused on Android 14+.
 - **The 7-day iOS expiry is Apple's, not a bug.** A free Apple ID signs a development build, which the system refuses to launch after a week. Re-installing it from the same Apple ID keeps the data; a different Apple ID is a different signing team, and the app has to be deleted first.
-- **The iOS job needs a macOS runner,** which is the slowest and most expensive part of the pipeline. It still runs on every push: a mobile app that only compiles for one of its two platforms is how a port rots.
+- **The iOS job needs a macOS runner,** which is the slowest and most expensive part of the pipeline. It still runs on every push: a mobile app that only compiles for one of its two platforms is how a port rots. Free for public repositories; on a private one it bills at ten times the Linux rate, so limit it to tags there.
+- **A green iOS job is not a working iOS app.** It says the Rust compiles and the bundle is built, nothing more. The gaps the code itself shows are listed under [iOS: what works and what does not](#ios-what-works-and-what-does-not); the ones only a device can show are still unknown.
