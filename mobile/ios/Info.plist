@@ -20,5 +20,13 @@
     <!-- The app keeps the screen awake itself while a run is bound to it. -->
     <key>UIRequiresPersistentWiFi</key>
     <false/>
+
+    <!-- The activities, the dashboards and the database live in Library/Application Support, inside the
+         app's container: an update keeps it, and iCloud backs it up. Not in Documents, which would also
+         expose the SQLite file to the Files app. -->
+    <key>UIFileSharingEnabled</key>
+    <false/>
+    <key>LSSupportsOpeningDocumentsInPlace</key>
+    <false/>
 </dict>
 </plist>

@@ -8,11 +8,13 @@
   <a href="https://github.com/LugolBis/Next/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/LugolBis/Next"></a>
   <a href="https://github.com/LugolBis/Next/actions/workflows/build.yml"><img alt="Build" src="https://github.com/LugolBis/Next/actions/workflows/build.yml/badge.svg"></a>
   <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white">
+  <img alt="iOS 15+" src="https://img.shields.io/badge/iOS-15%2B-000000?logo=apple&logoColor=white">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-Dioxus-DEA584?logo=rust&logoColor=white">
 </p>
 
 <p align="center">
   <a href="#getting-started">Getting Started</a> ·
+  <a href="#your-data">Your data</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#cicd-and-fork-notes">CI/CD &amp; fork notes</a>
 </p>
@@ -26,26 +28,35 @@ How fast do you *really* react? Say "next" and Next tells you, to the millisecon
 ## Why you'll like it
 
 - 🧩 **Compose, don't code.** Build an activity by stacking services in a visual editor. Variables (`$T0`, `$WORD`) flow from one step to the next.
-- 🎙️ **Always listening.** The Listener runs as an Android foreground service, so it keeps working while your screen is locked.
+- 🎙️ **Always listening, always offline.** Recognition runs on the device through an open-source engine (Vosk), on a language pack you install once. No speech service, no network call while listening. On Android a foreground service keeps it alive with the screen locked; on iOS the audio background mode does.
 - 📊 **Analytics built in.** Persist any variable of any run, then explore min / max / average / median, deltas between timestamps and run cadence on custom dashboards.
 - 🔒 **Private by design.** Everything stays on your device (JSON + SQLite). One tap exports a full backup.
-- 🔌 **Truly extensible.** A new service is **one Kotlin class and one line of wiring**. No core changes.
-- 🚀 **CI included.** Every push produces an installable APK; every tag produces a GitHub Release.
-- 📦​ **Update safe.** You can easily update the application without fear data or configuration lost.
+- 🔌 **Truly extensible.** A new service is **one Rust type and one line of wiring**. No core changes.
+- 📱 **One codebase, two phones.** The same Rust builds the Android and the iOS app; only a manifest, a plist and one small Java shim are platform-specific.
+- 🚀 **CI included.** Every push builds and tests; every tag publishes installable packages for both platforms.
+- 📦 **Update safe.** A new version installs over the old one and keeps your activities, dashboards and runs - see [Your data](#your-data).
 - 🔁 **Loops and conditions.** Nest blocks, repeat steps N times or until a condition holds, with real variable scoping and a small expression language (casts, arithmetic, comparisons).
 
 ## What's in the box
 
 | Service | What it does | Output you can reuse |
 |---|---|---|
-| `listener` | Waits for a keyword (default *"next"*), screen on or off | Timestamp of the detection |
-| `speaker` | Reads text aloud (English text-to-speech) | - |
+| `listener` | Waits for a keyword (default *"next"*), screen on or off, entirely offline | Timestamp of the detection |
+| `speaker` | Reads text aloud (platform text-to-speech) | - |
 | `clock` | Current time (Europe/Paris by default; ISO-8601 or epoch millis) | Timestamp |
 | `wait` | Pauses for N seconds | - |
+| `vibrate` | Vibrates for N seconds | Start timestamp |
 | `loop` | A **block**: repeats nested steps N times and/or until a stop condition is true; loops nest | Number of iterations |
 | `condition` | Evaluates an expression (casts, arithmetic, comparisons) | `true` / `false` |
+| `match` | A **block**: runs the first `case` whose test matches a subject, else the default | The branch's output |
+| `case` | A branch of a `match` | The branch's output |
+| `set` | Defines or overwrites a global variable from an expression | The value |
+| `retry` | A **block**: runs nested steps again when they fail | The last attempt's output |
+| `exception` | A **block**: catches a failure and runs a recovery branch | The recovery's output |
 | `bi` | Saves chosen variables of the current run to local SQLite | Run key |
 | `dashboard` | Evaluates a dashboard and summarises it in text | Summary text |
+
+The full, always-current catalogue - parameters, types, defaults, slots, permissions - is generated from the services themselves: [`doc/skills/next-activity-steps/`](doc/skills/next-activity-steps/).
 
 ---
 
@@ -53,26 +64,28 @@ How fast do you *really* react? Say "next" and Next tells you, to the millisecon
 
 ### 1. Install the app
 
-| Channel | Built from | Get it |
+| Platform | Channel | Get it |
 |---|---|---|
-| **Release** (recommended) | Tagged versions `vX.Y.Z` | 📦 [**Latest release**](https://github.com/LugolBis/Next/releases/latest) → download `Next-<version>.apk` from *Assets* · [all releases](https://github.com/LugolBis/Next/releases) |
-| **Debug** (bleeding edge) | Every push to `main` | 🛠️ [**Latest debug build**](https://github.com/LugolBis/Next/actions/workflows/build.yml?query=branch%3Amain) → open the newest green run → *Artifacts* → `next-debug-apk` |
+| **Android** | Release (recommended) | 📦 [**Latest release**](https://github.com/LugolBis/Next/releases/latest) → `Next-<version>.apk` from *Assets* |
+| **Android** | Bleeding edge | 🛠️ [**Latest build**](https://github.com/LugolBis/Next/actions/workflows/build.yml?query=branch%3Amain) → newest green run → *Artifacts* → `next-android` |
+| **iOS** | Release | 📦 Same release page → `Next-<version>.ipa`, installed with Apple Configurator, Xcode or your distribution tool |
 
 > **Replace the placeholders once.** The links in this README point to `LugolBis/Next`. After forking or cloning, run
 > `sed -i 's#LugolBis/Next#your-user/your-repo#g' README.md`.
 
-> **Good to know.** GitHub only lets *signed-in* users download Actions artifacts (they also expire after 30 days). Releases are public and permanent. If you want a login-free link to the latest debug build, see [CI/CD and fork notes](#cicd-and-fork-notes).
-
-**Sideload it**
+**Sideload it on Android**
 
 1. Download the `.apk` on your phone (or copy it over).
 2. Allow *Install unknown apps* for your browser / file manager when Android asks.
 3. Open the APK and tap **Install** - or, from a computer: `adb install -r Next-<version>.apk`.
 4. On first run, allow the **microphone** and **notifications** (Android 13+).
+5. Open the Listener step in the editor and accept the offer to download your language pack (once, ~50 MB).
 
-Updating? Install the new APK **over** the old one: your activities, dashboards and runs are kept, as long as both APKs are signed with the same key (details in [CI/CD and fork notes](#cicd-and-fork-notes)).
+**Install it on iOS**
 
-*Requirements: Android 8.0+ (API 26). A real device is strongly recommended - speech recognition and text-to-speech rely on Google services and on the English voice being installed.*
+An `.ipa` is not a double-click install: Apple requires a provisioning profile that names your device. Use Apple Configurator, Xcode (*Devices and Simulators → Installed Apps → +*) or an MDM. The release `.ipa` is signed with the project's own certificate; to install it on your own devices you will usually rebuild it with yours - see [CI/CD and fork notes](#cicd-and-fork-notes).
+
+*Requirements: Android 8.0+ (API 26) or iOS 15+. A real device is strongly recommended - the microphone and the voice are the point.*
 
 ### 2. Build your first activity (60 seconds)
 
@@ -93,119 +106,159 @@ Tap ▶, say "next", repeat a few times. Then open the **Previous** tab → **+*
 
 ```bash
 git clone https://github.com/LugolBis/Next.git && cd Next
-gradle wrapper --gradle-version 8.9        # once - or just open the folder in Android Studio
-./gradlew testDebugUnitTest installDebug   # unit tests, then install on the connected device
+cargo test --workspace                     # the whole engine, services and storage, off-device
 ```
 
-You need JDK 17 and the Android SDK (platform 35).
+To see the interface on your computer, with the device services stubbed out:
+
+```bash
+cargo install dioxus-cli --locked          # once
+dx serve --package next-app --features desktop
+```
+
+To build for a phone you need the platform toolchain - the Android SDK with NDK 27 and JDK 17, or Xcode 15+ - plus `libvosk` for the ABI you are building:
+
+```bash
+dx serve  --package next-app --platform android --features mobile,device   # on a connected device
+dx bundle --package next-app --platform android --features mobile,device --release --package-types apk
+dx bundle --package next-app --platform ios     --features mobile,device --release
+```
+
+*(No `device` feature? The app builds and runs, with the microphone, the voice and the downloads replaced by stubs that report "indisponible". It is how the UI is worked on from a laptop.)*
 
 ### 4. Add your own service
 
-A service is a Kotlin class that implements one small interface. Next discovers it, lists it in the editor, generates its parameter form, validates its inputs, handles permissions and errors, and runs it in sequence. All you write is the *what*.
+A service is a Rust type that implements one trait. Next discovers it, lists it in the editor, generates its parameter form, validates its inputs, handles permissions and errors, runs it in sequence, and documents it. All you write is the *what*.
 
 #### The service contract
 
-```kotlin
-interface NextService {
-    val id: String                                   // stable key stored in JSON, e.g. "random"
-    val displayName: String                          // name shown in the editor
-    val description: String                          // one-liner shown in the service picker
-    val parameters: List<ParamSpec> get() = emptyList()          // the input schema
-    val requiredPermissions: List<String> get() = emptyList()    // Android permissions to obtain before running
-    val requiresForeground: Boolean get() = false                // keep running with the screen off
-    suspend fun execute(context: ExecutionContext, params: ServiceParams): ServiceResult
-    fun release() {}                                 // free heavy resources (called after each run)
+```rust
+#[async_trait]
+pub trait NextService: Send + Sync {
+    fn id(&self) -> &'static str;               // "vibrate" - what a step stores
+    fn display_name(&self) -> &'static str;     // what the editor shows
+    fn description(&self) -> &'static str;      // one French sentence, shown to the user
+
+    fn parameters(&self) -> Vec<ParamSpec> { Vec::new() }        // the form, the types, the defaults
+    fn required_permissions(&self) -> Vec<&'static str> { vec![] } // asked for before the run
+    fn requires_foreground(&self) -> bool { false }              // keeps running with the screen off
+    fn slots(&self) -> Vec<SlotSpec> { Vec::new() }              // a "block" service, like `loop`
+    fn has_output(&self) -> bool { false }                       // offers the output-variable field
+
+    async fn execute(&self, context: &ExecutionContext<'_>, params: &ServiceParams)
+        -> NextResult<ServiceOutput>;
 }
 ```
 
-| Piece | What you need to know |
-|---|---|
-| `ParamSpec(name, type, required, defaultValue, description)` | One named input. `type` is `STRING`, `INT`, `DECIMAL` or `BOOLEAN`. Defaults are applied and types are checked **before** `execute` is called. |
-| `ServiceParams` | The resolved inputs: `string("x")`, `int("x")`, `double("x")`, `boolean("x")`. `$VARIABLES` are already substituted. |
-| `ExecutionContext` | Read-only snapshot: `activityId`, `activityName`, `variables` (globals + earlier outputs), `runStartedAtMillis`. |
-| `ServiceResult` | `Success(output)` - the optional `output` string lands in the variable the user named for that step. Or throw. |
-| Errors | Throw a `NextException` (`InvalidParameterException`, `ServiceUnavailableException`, `ServiceTimeoutException`, `PermissionDeniedException`…). The message is shown on the run screen and the activity stops cleanly. Any other exception is wrapped for you. |
-| `requiresForeground` | `true` makes any activity containing your service run under a foreground service (persistent notification, wake lock), so it survives a locked screen. |
-
-**Rules of the road**
-
-- **The `id` is forever.** It is persisted in users' JSON; duplicates fail fast at startup.
-- **Be cancel-safe.** *Stop* cancels your coroutine. Use `delay`, `suspendCancellableCoroutine`, `invokeOnCancellation { … }` and release hardware promptly.
-- **Don't block the main thread.** Runs happen on `Dispatchers.Main.immediate`; hop to `withContext(Dispatchers.IO)` for heavy work.
-- **Services are singletons.** Create costly resources lazily and free them in `release()`.
-- **Need an Android `Context`?** Inject it: `@Inject constructor(@ApplicationContext private val context: Context)`.
-- **Outputs are strings.** Format them so other steps (and the BI statistics) can parse them.
+Everything else has a default: static checks (`validate`), variable scoping (`scoped_variables`, `defined_variables`), optional downloads (`optional_downloads`), cleanup (`release`).
 
 #### Step 1 - Write the service
 
-Create `app/src/main/java/com/next/app/services/RandomService.kt`:
+`crates/next-services/src/flash.rs`:
 
-```kotlin
-package com.next.app.services
+```rust
+/// Service `flash`: turns the torch on for the chosen number of seconds.
+pub struct FlashService {
+    torch: Arc<dyn Torch>,
+}
 
-import com.next.app.core.service.*
-import javax.inject.Inject
-import javax.inject.Singleton
-import kotlin.random.Random
+#[async_trait]
+impl NextService for FlashService {
+    fn id(&self) -> &'static str { "flash" }
+    fn display_name(&self) -> &'static str { "Flash" }
+    fn description(&self) -> &'static str { "Allume la lampe pendant le nombre de secondes choisi." }
 
-@Singleton
-class RandomService @Inject constructor() : NextService {
-    override val id = "random"
-    override val displayName = "Random"
-    override val description = "Returns a random integer between min and max (inclusive)."
-    override val parameters = listOf(
-        ParamSpec("min", ParamType.INT, required = false, defaultValue = "1", description = "Lower bound (inclusive)"),
-        ParamSpec("max", ParamType.INT, required = false, defaultValue = "6", description = "Upper bound (inclusive)"),
-    )
+    fn parameters(&self) -> Vec<ParamSpec> {
+        vec![ParamSpec::new("seconds", "Durée en secondes.")
+            .of_type(ParamType::Decimal)
+            .defaulting("1")]
+    }
 
-    override suspend fun execute(context: ExecutionContext, params: ServiceParams): ServiceResult {
-        val min = params.int("min")
-        val max = params.int("max")
-        if (min > max) throw InvalidParameterException("max", "must be greater than or equal to min")
-        return ServiceResult.Success(output = Random.nextInt(min, max + 1).toString())
+    // The constants live in `next_platform::permissions::permission`; add the one you need there.
+    fn required_permissions(&self) -> Vec<&'static str> { vec!["android.permission.CAMERA"] }
+
+    async fn execute(&self, _context: &ExecutionContext<'_>, params: &ServiceParams)
+        -> NextResult<ServiceOutput>
+    {
+        let seconds = params.double("seconds")?;
+        if seconds <= 0.0 {
+            return Err(NextError::invalid_parameter("seconds", "doit être strictement positif"));
+        }
+        self.torch.on()?;
+        tokio::time::sleep(Duration::from_secs_f64(seconds)).await;
+        self.torch.off()?;
+        Ok(ServiceOutput::empty())
     }
 }
 ```
+
+The user-facing strings are French; the code and its comments are English.
 
 #### Step 2 - Register it
 
-In `app/src/main/java/com/next/app/di/ServicesModule.kt`, add the import and **one line**:
+One line in `crates/next-services/src/lib.rs`:
 
-```kotlin
-@Binds @IntoSet abstract fun random(impl: RandomService): NextService
-```
-
-That's the whole integration: Hilt collects every `@IntoSet` binding into the service registry. No other file changes.
-
-#### Step 3 - Declare permissions or background needs (only if applicable)
-
-- Android permission → add it to `requiredPermissions` (Next requests it at run time) **and** to `AndroidManifest.xml`.
-- Must work with the screen off → `override val requiresForeground = true`.
-  > The bundled foreground service is declared with type `microphone`. If your service needs another type (location, camera…), update `android:foregroundServiceType` in the manifest, the matching `FOREGROUND_SERVICE_*` permission, and the type passed in `RunForegroundService`.
-
-#### Step 4 - Test it
-
-The contract is plain Kotlin, so a JVM test is enough - `app/src/test/java/com/next/app/services/RandomServiceTest.kt`:
-
-```kotlin
-class RandomServiceTest {
-    @Test fun `returns a value within bounds`() = runTest {
-        val result = RandomService().execute(
-            ExecutionContext(activityId = "a", activityName = "a", variables = emptyMap(), runStartedAtMillis = 0),
-            ServiceParams(mapOf("min" to "3", "max" to "3")),
-        ) as ServiceResult.Success
-        assertEquals("3", result.output)
-    }
+```rust
+pub fn all_services(deps: &ServiceDeps) -> Vec<Arc<dyn NextService>> {
+    vec![
+        // …
+        Arc::new(FlashService::new(Arc::clone(&deps.torch))),
+    ]
 }
 ```
 
+That is the whole wiring. The editor, the engine, the validator and the generated documentation pick it up from there.
+
+#### Step 3 - Declare permissions or background needs (only if applicable)
+
+- A runtime permission: return it from `required_permissions()` **and** add it to [`mobile/android/AndroidManifest.xml`](mobile/android/AndroidManifest.xml) / [`mobile/ios/Info.plist`](mobile/ios/Info.plist).
+- Running with the screen off: `requires_foreground() == true`. On Android that means the foreground service type must cover what you do (`microphone` today); on iOS, the matching `UIBackgroundModes` entry.
+
+#### Step 4 - Test it
+
+Tests live next to the crate they exercise and need no device:
+
+```bash
+cargo test -p next-services --test flash
+```
+
+`next-core`'s `test-util` feature gives you a scripted service, step builders and an in-memory BI repository, so a test is usually ten lines.
+
 #### Step 5 - Use it
 
-Reinstall, open the activity editor and pick **Random** in the service list. Store its output in `DICE`, add a `speaker` with `You rolled $DICE`, add `DICE` to `bi`, and chart it with a dashboard's *Statistics of a variable* metric. Your service is now a first-class citizen.
+Rebuild, open the editor, add a **Flash** step. Its form, its validation and its reference page exist already.
 
 ### 5. Forking and shipping your own build?
 
 Read **[CI/CD and fork notes ↓](#cicd-and-fork-notes)** first - it covers signing, data safety across updates, secrets, and the guard rails you'll want to keep.
+
+---
+
+## Your data
+
+Everything Next records is yours and stays on the phone: `activities.json`, `dashboards.json` and `databases/next.db`, in one directory.
+
+| Where | Android | iOS |
+|---|---|---|
+| Data directory | `Android/data/com.next.app/files` (app-specific external storage), or the internal one when external storage is not mounted | `Library/Application Support/Next`, inside the app container |
+| Reachable from a computer | Yes, over USB/MTP or `adb pull` | No (it is not in *Documents*, on purpose) |
+| Included in the system backup | Yes, Android Auto Backup | Yes, iCloud backup |
+
+**Installing an update keeps all of it.** The directory belongs to the application, not to the APK or the IPA, and both systems keep an application's own directory across an in-place update. Three things have to stay the same for the system to see a *new version of the same app* rather than a different one:
+
+| Must not change | Android | iOS |
+|---|---|---|
+| The identifier | `com.next.app` (`[bundle] identifier` in `Dioxus.toml`) | the same bundle identifier |
+| The signature | the same signing key for every build you distribute | the same certificate and provisioning profile |
+| The direction of the version | `versionCode` only ever increases | `CFBundleVersion` only ever increases |
+
+The pipeline enforces all three and prints the certificate fingerprint in the run summary, so you can check that a release is signed with the key the previous one used.
+
+**What does lose data:** uninstalling, *Clear data* in the Android settings, or installing a build signed with a different key (Android refuses it over the existing app, and the only way through is an uninstall). The safety net is in the app: **menu ⋮ → Export backup**, and *Import* to restore it. Do that before switching channels.
+
+**Coming from the Kotlin version?** The Rust app uses the same identifier and the same directory, so it is an ordinary update. If your data had stayed in the internal directory, it is taken over once, on first launch, and the old files are kept as `*.migrated`.
+
+**Formats.** The JSON files carry a version number: a file written by a newer version of Next is never silently reinterpreted, and a file that cannot be read is set aside as `*.json.corrupt` instead of being overwritten. The SQLite database has numbered, additive migrations (`crates/next-storage/src/database.rs`); dropping or recreating a table is forbidden, a test fails if a version has no migration, and the CI fails if one tries.
 
 ---
 
@@ -215,19 +268,19 @@ Next is service-oriented: the app knows **a contract**, not a list of features. 
 
 ```mermaid
 flowchart TB
-    subgraph UI["UI · Jetpack Compose"]
+    subgraph UI["UI · Dioxus (next-app)"]
         ED["Activity editor"]
         RUN["Run screen"]
         DASH["Dashboards"]
     end
 
-    subgraph RT["Runtime"]
-        CTRL["Run controller<br/>+ foreground service"]
+    subgraph RT["Runtime · next-runtime"]
+        CTRL["Run controller<br/>+ background session"]
         ENG["Activity engine<br/>variables · permissions · errors"]
         REG["Service registry"]
     end
 
-    subgraph SVC["Services · one contract, any number of plug-ins"]
+    subgraph SVC["Services · next-services"]
         L["Listener"]
         SP["Speaker"]
         CK["Clock"]
@@ -236,7 +289,12 @@ flowchart TB
         YOU["Your service"]
     end
 
-    subgraph DATA["Local data"]
+    subgraph PLAT["Platform · next-platform / next-listener"]
+        MIC["Microphone · voice · vibration"]
+        VOSK["Offline recognition<br/>+ language packs"]
+    end
+
+    subgraph DATA["Local data · next-storage"]
         JSON[("JSON files<br/>activities · dashboards")]
         SQL[("SQLite<br/>runs")]
     end
@@ -244,16 +302,30 @@ flowchart TB
     ED --> JSON
     DASH --> JSON
     RUN --> CTRL --> ENG --> REG --> SVC
+    SVC --> PLAT
+    L --> VOSK
     BIS -->|persists variables| SQL
     DASH -->|statistics via the BI API| BIS
-    
-    DI(["Hilt multibinding<br/>1 class + 1 line"]) -.->|registers| REG
+
+    REG0(["all_services()<br/>1 type + 1 line"]) -.->|registers| REG
 ```
 
-- **Contract + registry** - every service implements `NextService`; Hilt multibinding feeds them all to the registry, so adding one never touches the core.
-- **A pure-Kotlin engine** - variable substitution, parameter validation, permission checks and error handling live in a framework-free core, tested on the JVM.
-- **A run controller that outlives the screen** - it owns the execution and starts the foreground service when a step needs it (e.g. the Listener), which is what lets an activity run with the screen locked.
+| Crate | What lives there |
+|---|---|
+| `next-core` | The contract, the engine, variables, the expression language, time, the BI model. No I/O, no platform. |
+| `next-platform` | Microphone, voice, vibration, permissions, background session, downloads - each behind a trait, with an Android (JNI) and an iOS implementation. |
+| `next-listener` | Keyword spotting: the recognizer trait, the Vosk engine and the language-pack store. |
+| `next-services` | The fourteen services, and `all_services()`. |
+| `next-storage` | The JSON stores, SQLite and the backup. |
+| `next-runtime` | The run controller: start, pause, resume, cancel, and the state the UI watches. |
+| `next-app` | The Dioxus interface, shared by both platforms. |
+| `next-docs` | `next-catalog`, which dumps the service catalogue as JSON for the generated documentation. |
+
+- **Contract + registry** - every service implements `NextService`; `all_services()` hands them to the registry, so adding one never touches the core.
+- **A platform-free engine** - variable substitution, parameter validation, permission checks and error handling live in `next-core` and are tested on any machine.
+- **A run controller that outlives the screen** - it owns the execution and opens a background session when a step needs one (the Listener), which is what lets an activity run with the screen locked: a foreground service of type `microphone` on Android, the `audio` background mode on iOS.
 - **All numbers computed in one place** - the BI layer stores runs and produces every statistic; dashboards only render what it returns.
+- **Cancellation is a dropped future** - stopping a run drops it, and each service's `release()` is the safety net.
 
 How a run flows:
 
@@ -262,7 +334,7 @@ sequenceDiagram
     actor U as You
     participant UI as Run screen
     participant RC as Run controller
-    participant FS as Foreground service
+    participant BG as Background session
     participant EN as Engine
     participant SV as Services
     participant DB as SQLite · BI API
@@ -271,7 +343,7 @@ sequenceDiagram
     UI->>UI: Request microphone / notification permissions
     UI->>RC: start(activity)
     opt a step needs background execution (e.g. Listener)
-        RC->>FS: start (notification + wake lock)
+        RC->>BG: open (foreground service / audio mode)
     end
     RC->>EN: run(activity)
     loop each step, in order
@@ -283,7 +355,7 @@ sequenceDiagram
     end
     Note over SV,DB: a BI step persists the chosen variables as one run
     EN-->>RC: finished
-    RC->>FS: stop
+    RC->>BG: close
     U->>UI: Open a dashboard (Previous tab)
     UI->>DB: ask for statistics
     DB-->>UI: ready-to-render results
@@ -293,43 +365,42 @@ sequenceDiagram
 
 ## CI/CD and fork notes
 
-Everything lives in [`.github/workflows/build.yml`](.github/workflows/build.yml).
+Everything lives in [`.github/workflows/build.yml`](.github/workflows/build.yml). Five jobs:
 
-| Trigger | What happens |
-|---|---|
-| Push to `main`, pull request, manual run | Guard rails → unit tests → **debug APK** uploaded as artifact `next-debug-apk` (kept 30 days) |
-| Tag `vX.Y.Z` | Also builds the **release APK** (`next-release-apk`) and publishes a **GitHub Release** with `Next-X.Y.Z.apk` and generated notes |
-| Manual run with `build_release` ticked | Builds the release artifact only (no GitHub Release) |
+| Job | Runs on | What it does |
+|---|---|---|
+| **Vérifications** | every push and PR | `cargo fmt --check`, `cargo clippy -D warnings`, the whole test suite, and the persistence guard rails (no destructive migration, identifier unchanged, backup still declared) |
+| **Documentation** | push to `main` | Regenerates the skill from `next-catalog` and commits it if it moved |
+| **Android** | every push and PR | Fetches the NDK and `libvosk`, builds the APK with `dx`, signs it, then **verifies** the identifier, the `versionCode` and the certificate fingerprint. Release builds also produce an `.aab`. |
+| **iOS** | every push and PR | Builds the app with `dx` on macOS; with the signing secrets, signs it and packages an `.ipa` |
+| **Release** | tag `vX.Y.Z` | Attaches every package to a GitHub Release |
 
-`versionName` comes from the tag (`v1.2.0` → `1.2.0`); `versionCode` is the workflow run number, so it always increases.
+`versionName` comes from the tag (`v1.2.0` → `1.2.0`), or from the workspace version plus `-dev.<run>`; `versionCode` is the workflow run number, so it only ever increases.
 
 ### Fork checklist
 
 1. **Fork, then enable Actions.** GitHub disables workflows on forks until you click *Enable* in the **Actions** tab.
 2. **Replace the placeholders** in this README (`sed` one-liner above).
 3. **Allow the release step to write.** The workflow requests `contents: write`; if your organisation restricts workflow permissions, grant *Read and write* under *Settings → Actions → General*.
-4. **Create a release key** and store it as secrets (*Settings → Secrets and variables → Actions*):
+4. **Create your Android key, once, and keep it forever.** It is what lets your users update without losing anything:
    ```bash
-   keytool -genkeypair -v -keystore release.keystore -alias next -keyalg RSA -keysize 2048 -validity 10000
-   base64 -w0 release.keystore        # macOS: base64 -i release.keystore
+   keytool -genkeypair -v -keystore next.keystore -alias next \
+           -keyalg RSA -keysize 2048 -validity 10000
+   base64 -w0 next.keystore        # macOS: base64 -i next.keystore
    ```
-   Secrets: `KEYSTORE_BASE64` (the output above), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Never commit the keystore (it is git-ignored).
-5. **Publish a version:** `git tag v1.0.0 && git push origin v1.0.0`.
-6. **Shipping under your own name?** Change `applicationId` in `app/build.gradle.kts` so your build can't collide with other installs of Next.
+   Secrets (*Settings → Secrets and variables → Actions*): `ANDROID_KEYSTORE_BASE64` (the output above), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. **Back the keystore up somewhere safe.** Losing it means no one can ever update your app in place.
+5. **For iOS, add your Apple signing material** as secrets: `IOS_CERTIFICATE_BASE64` (a `.p12` distribution certificate), `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64` (a `.mobileprovision` for `com.next.app`, or for your own identifier). Without them the iOS job still **builds** - it just publishes no `.ipa`.
+6. **For offline recognition on iOS,** set the repository variable `VOSK_IOS_URL` to the Vosk iOS archive you want linked. Without it the iOS app is built without the `vosk` feature and says so in the run summary.
+7. **Shipping under your own name?** Change `[bundle] identifier` in `Dioxus.toml` **and** the `APP_ID` of the workflow. Remember that a new identifier is a new application: it installs beside Next instead of updating it.
+8. **Publish a version:** `git tag v1.0.0 && git push origin v1.0.0`.
 
 ### Subtleties worth knowing
 
-- **Signing decides whether users keep their data.**
-  - Debug builds are signed with the committed `app/debug.keystore` (public by design), so every debug APK - from CI or your laptop - shares one signature and installs *over* the previous one, data intact.
-  - Release builds use *your* secrets key: a **different signature**. Android refuses to install one over the other, and the only way out is an uninstall, which wipes local data. Stick to one channel per device, or export a backup first (menu ⋮ → *Export backup*).
-  - Without the secrets, the release APK silently falls back to the debug key (installable, not Play-Store-ready). The public debug key means anyone could sign an APK that updates yours: **use your own key for real distribution.**
-- **Updates keep data; uninstalling doesn't.** Data lives in the app's external files directory and survives in-place updates, but not an uninstall. Backup export/import is the safety net.
-- **Artifacts vs releases.** Actions artifacts need a GitHub login and expire; Release assets are public and permanent. For a login-free link to the latest debug build, use the third-party [nightly.link](https://github.com/oprypin/nightly.link) service, or publish debug builds to a rolling `nightly` pre-release, which gives a stable `…/releases/download/nightly/<file>.apk` URL (not configured in this workflow).
-- **Pull requests from forks can't read secrets.** They build and test the debug APK but never the signed release - by design.
-- **Your services ride the existing pipeline.** Tests under `app/src/test` run on every push, no workflow change needed. DAO tests use Robolectric, which downloads Android jars on its first run: expected on a GitHub runner.
-- **Database guard rails - keep them.**
-  - The build **fails** if `.fallbackToDestructiveMigration` appears in `app/src/main`.
-  - `MigrationsTest` fails if you bump the Room schema version without adding a migration.
-  - Room exports schemas to `app/schemas/`: **commit them** (the workflow uploads them as `room-schemas` and warns if they're missing).
-- **Foreground-service type.** Your service needing a type other than `microphone` is a manifest + service change, not a CI one - but it's the first thing to check if a background run is refused on Android 14+.
-- **Gradle wrapper.** The wrapper isn't committed; the workflow installs Gradle 8.9 itself. Commit `gradlew` and `gradle/wrapper/` to pin your own version: the workflow uses `./gradlew` automatically when it exists.
+- **Signing decides whether users keep their data.** One key, for ever, for everything you distribute. A build signed with a different key cannot be installed over the previous one, and the way out - uninstall, reinstall - erases the activities, the dashboards and the runs. The pipeline therefore refuses to publish an unsigned build, and prints the certificate fingerprint of every signed one so you can compare it with the last release.
+- **Pull requests from forks can't read secrets.** They build and test, but never sign - by design.
+- **Artifacts vs releases.** Actions artifacts need a GitHub login and expire after 30 days; Release assets are public and permanent.
+- **Your services ride the existing pipeline.** Tests under `crates/*/tests` run on every push; no workflow change needed.
+- **Database guard rails - keep them.** The build fails if `database.rs` grows a `DROP TABLE` or a `DELETE FROM`, and a test fails if the schema version moves without a migration. Both exist so that an update never starts from an empty database.
+- **`libvosk` is fetched, not vendored.** Android takes it from the published AAR on Maven Central (`VOSK_ANDROID_VERSION`); iOS takes it from `VOSK_IOS_URL`. Recognition itself never leaves the phone - only the build downloads anything.
+- **Foreground-service type.** A service of yours needing something other than `microphone` is a manifest change, not a CI one - but it is the first thing to check if a background run is refused on Android 14+.
+- **The iOS job needs a macOS runner,** which is the slowest and most expensive part of the pipeline. It still runs on every push: a mobile app that only compiles for one of its two platforms is how a port rots.

@@ -5,7 +5,9 @@
   with the screen off needs a service of type `microphone`, declared here and implemented in
   mobile/android/MainActivity.kt.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:versionCode="1"
+    android:versionName="1.0.0">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The listener's offline language packs are downloaded once, then everything runs on the device. -->
@@ -21,8 +23,13 @@
 
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- The data lives in the app's own directory, which an update keeps. Auto Backup is what also
+         carries it across a reinstall or a new phone; it is the default, written here so that no later
+         edit takes it away by accident. -->
     <application
         android:hasCode="true"
+        android:allowBackup="true"
+        android:fullBackupOnly="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:extractNativeLibs="true"

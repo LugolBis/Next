@@ -43,6 +43,15 @@ fn with_context<T>(action: impl FnOnce(&mut AttachGuard<'_>, &JObject) -> jni::e
     }
 }
 
+/// The absolute path of a `File` the `Context` hands back.
+fn path_of(env: &mut AttachGuard<'_>, file: &JObject) -> jni::errors::Result<std::path::PathBuf> {
+    let path = env
+        .call_method(file, "getAbsolutePath", "()Ljava/lang/String;", &[])?
+        .l()?;
+    let path: String = env.get_string(&JString::from(path))?.into();
+    Ok(std::path::PathBuf::from(path))
+}
+
 /// The app's data directory: the app-specific external files directory when it is mounted, otherwise
 /// the internal one.
 pub fn files_dir() -> Option<std::path::PathBuf> {
@@ -60,11 +69,16 @@ pub fn files_dir() -> Option<std::path::PathBuf> {
         } else {
             external
         };
-        let path = env
-            .call_method(&file, "getAbsolutePath", "()Ljava/lang/String;", &[])?
-            .l()?;
-        let path: String = env.get_string(&JString::from(path))?.into();
-        Ok(std::path::PathBuf::from(path))
+        path_of(env, &file)
+    })
+}
+
+/// The internal files directory (`/data/user/0/<package>/files`), where versions of the app before the
+/// external directory kept their data. [`crate::paths::AppPaths`] takes those files over once.
+pub fn internal_files_dir() -> Option<std::path::PathBuf> {
+    with_context(|env, context| {
+        let file = env.call_method(context, "getFilesDir", "()Ljava/io/File;", &[])?.l()?;
+        path_of(env, &file)
     })
 }
 

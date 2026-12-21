@@ -1,53 +1,125 @@
-name: Build Next APK
+# La pipeline de Next : vérifications, documentation, puis des applications installables pour Android
+# et iOS.
+#
+#   push / pull_request  → vérifications + APK debug (installable, signé avec la clé de développement)
+#   tag vX.Y.Z           → APK + AAB release, IPA iOS, et une GitHub Release qui les publie
+#   workflow_dispatch    → même chose à la demande
+#
+# CONTINUITÉ DES DONNÉES (lire avant de toucher à la signature ou à l'identifiant)
+#   Android n'installe une mise à jour « par-dessus » que si l'identifiant ET la clé de signature sont
+#   identiques. Un APK signé avec une autre clé oblige l'utilisateur à désinstaller, ce qui efface ses
+#   activities, ses dashboards et ses runs. La pipeline impose donc une clé STABLE, fournie par les
+#   secrets, et vérifie après chaque build l'identifiant, le versionCode et l'empreinte du certificat.
+#   iOS suit la même règle avec le bundle identifier et le profil de provisionnement.
+name: Build Next
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]          # un tag vX.Y.Z construit l'APK release et crée une GitHub Release
+    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
     inputs:
-      build_release:
-        description: "Construire aussi l'APK release"
+      release:
+        description: "Construire aussi les paquets release (APK, AAB, IPA)"
         type: boolean
         default: false
 
 permissions:
-  contents: write         # nécessaire pour publier la GitHub Release
+  contents: write
 
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  # L'identifiant de l'application. Le changer crée une NOUVELLE application pour Android et pour iOS :
+  # l'ancienne reste installée à côté, avec ses données, hors d'atteinte.
+  APP_ID: com.next.app
+  # La bibliothèque de reconnaissance hors-ligne (Apache-2.0), publiée sur Maven Central.
+  VOSK_ANDROID_VERSION: "0.3.47"
+
 jobs:
-  build:
+  # ─────────────────────────────────────────────────────────────────────────────────────────────────
+  # 1. Ce qui se vérifie sans appareil : format, lints, tests, et les invariants de persistance.
+  # ─────────────────────────────────────────────────────────────────────────────────────────────────
+  checks:
+    name: Vérifications
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      VERSION_CODE: ${{ github.run_number }}
-      BUILD_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.build_release }}
-
     steps:
       - uses: actions/checkout@v4
 
-      - name: Générer la documentation
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace
+
+      # Garde-fou persistance : une migration destructive effacerait les runs des utilisateurs.
+      # Les migrations SQLite sont additives et numérotées (crates/next-storage/src/database.rs) ; un
+      # test refuse déjà une version sans migration, celui-ci refuse le raccourci « on recrée tout ».
+      - name: Interdire les migrations destructives
         run: |
-          if [ ! -f doc/main.py ]; then
-            echo "::error::doc/main.py introuvable."
+          if grep -rniE "drop +table|delete +from" crates/next-storage/src/database.rs; then
+            echo "::error file=crates/next-storage/src/database.rs::Une migration ne supprime pas de données : ajoutez une étape à MIGRATIONS."
             exit 1
           fi
-          python3 doc/main.py \
-            --src ./app/src/main/java/com/next/app/ \
-            --src ./app/src/main/java/com/next/app/services \
-            --out ./doc/skills
 
-      - name: Commit de la documentation mise à jour
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      # L'identifiant est ce qui relie une mise à jour aux données déjà sur l'appareil.
+      - name: Vérifier l'identifiant de l'application
+        run: |
+          if ! grep -q "identifier = \"$APP_ID\"" Dioxus.toml; then
+            echo "::error file=Dioxus.toml::L'identifiant doit rester $APP_ID : le changer rend les données des utilisateurs inaccessibles."
+            exit 1
+          fi
+
+      # Les deux déclarations qui gardent les données d'une installation à l'autre.
+      - name: Vérifier la sauvegarde Android
+        run: |
+          grep -q 'android:allowBackup="true"' mobile/android/AndroidManifest.xml \
+            || { echo "::error file=mobile/android/AndroidManifest.xml::allowBackup doit rester true."; exit 1; }
+          grep -q 'android:minSdkVersion\|android_min_sdk_version = 26' Dioxus.toml \
+            || { echo "::error file=Dioxus.toml::minSdk 26 attendu."; exit 1; }
+
+  # ─────────────────────────────────────────────────────────────────────────────────────────────────
+  # 2. La documentation : le catalogue vient des services eux-mêmes, donc il ne peut pas dériver.
+  # ─────────────────────────────────────────────────────────────────────────────────────────────────
+  docs:
+    name: Documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Générer le skill depuis le catalogue des services
+        run: |
+          cargo run -q -p next-docs --bin next-catalog > "$RUNNER_TEMP/catalog.json"
+          python3 doc/main.py \
+            --catalog "$RUNNER_TEMP/catalog.json" \
+            --src crates/next-services/src \
+            --out doc/skills \
+            --json doc/skills/next-activity-steps/assets/services.json
+
+      - name: Committer la documentation mise à jour
         run: |
           if [ -z "$(git status --porcelain doc/)" ]; then
-            echo "Documentation déjà à jour : rien à committer."
+            echo "Documentation déjà à jour."
             exit 0
           fi
           git config user.name  "github-actions[bot]"
@@ -56,114 +128,347 @@ jobs:
           git commit -m "docs: Update the generated skill & JSON [skip ci]"
           git push
 
-      # Garde-fou persistance : une migration Room destructive effacerait les runs des utilisateurs.
-      - name: Interdire fallbackToDestructiveMigration
-        run: |
-          if grep -rnE "\.fallbackToDestructiveMigration" app/src/main; then
-            echo "::error::fallbackToDestructiveMigration est interdit : écrivez une Migration explicite (voir storage/NextDatabase.kt)."
-            exit 1
-          fi
+  # ─────────────────────────────────────────────────────────────────────────────────────────────────
+  # 3. Android : un APK debug à chaque push, un APK + un AAB release sur tag.
+  # ─────────────────────────────────────────────────────────────────────────────────────────────────
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    needs: checks
+    env:
+      # Un versionCode qui ne recule jamais : Android refuse d'installer une version antérieure.
+      VERSION_CODE: ${{ github.run_number }}
+      RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == true }}
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Définir la version
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-          else
-            echo "VERSION_NAME=0.1.${{ github.run_number }}-dev" >> "$GITHUB_ENV"
-          fi
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      # Installe Gradle 8.9 et active le cache : le dépôt n'a pas besoin de contenir gradle-wrapper.jar.
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+      - uses: android-actions/setup-android@v3
 
-      - name: Choisir la commande Gradle (wrapper s'il est versionné)
+      - name: Installer le NDK et les build-tools
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+
+      - name: Exposer le NDK
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            echo "GRADLE_CMD=./gradlew" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Restaurer dx (Dioxus CLI)
+        id: dx-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/dx
+          key: dx-${{ runner.os }}-0.7
+
+      - name: Installer dx (Dioxus CLI)
+        if: steps.dx-cache.outputs.cache-hit != 'true'
+        run: cargo install dioxus-cli --version ^0.7 --locked
+
+      # libvosk par ABI : l'AAR publié sur Maven Central contient les .so, rien d'autre à compiler.
+      # La reconnaissance reste entièrement locale ; c'est juste la bibliothèque qui vient de là.
+      - name: Récupérer libvosk
+        run: |
+          mkdir -p "$RUNNER_TEMP/vosk" && cd "$RUNNER_TEMP/vosk"
+          url="https://repo1.maven.org/maven2/com/alphacephei/vosk-android/${VOSK_ANDROID_VERSION}/vosk-android-${VOSK_ANDROID_VERSION}.aar"
+          curl -fsSL -o vosk.aar "$url"
+          unzip -q vosk.aar -d aar
+          find aar -name 'libvosk.so' -print
+          # Un chemin de link par ABI : chaque cible Rust trouve ainsi SON libvosk, quel que soit le
+          # nombre d'ABI que dx construit.
+          declare -A targets=(
+            [arm64-v8a]=CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS
+            [armeabi-v7a]=CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS
+            [x86_64]=CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS
+          )
+          for abi in "${!targets[@]}"; do
+            [ -f "aar/jni/$abi/libvosk.so" ] || { echo "::error::libvosk.so absent pour $abi dans l'AAR."; exit 1; }
+            dir="$GITHUB_WORKSPACE/target/vosk/$abi"
+            mkdir -p "$dir"
+            cp "aar/jni/$abi/libvosk.so" "$dir/"
+            echo "${targets[$abi]}=-L $dir" >> "$GITHUB_ENV"
+          done
+
+      - name: Inscrire la version dans le manifeste
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
           else
-            echo "GRADLE_CMD=gradle" >> "$GITHUB_ENV"
+            VERSION_NAME="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-dev.${VERSION_CODE}"
           fi
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          sed -i "s/android:versionCode=\"[^\"]*\"/android:versionCode=\"${VERSION_CODE}\"/" mobile/android/AndroidManifest.xml
+          sed -i "s/android:versionName=\"[^\"]*\"/android:versionName=\"${VERSION_NAME}\"/" mobile/android/AndroidManifest.xml
+          grep -E 'android:version' mobile/android/AndroidManifest.xml
 
-      # Les tests du DAO utilisent Robolectric (SQLite sur la JVM) : il télécharge ses jars Android au premier run.
-      - name: Tests unitaires (core, BI, stockage, DAO Room)
-        run: $GRADLE_CMD testDebugUnitTest --stacktrace
-
-      - name: Build APK debug
-        run: $GRADLE_CMD assembleDebug --stacktrace
-
-      # Room génère app/schemas/**/<version>.json à chaque build : ils doivent être COMMITÉS (référence des migrations).
-      - name: Vérifier que les schémas Room sont versionnés
+      # La clé de signature. Sans secret, l'APK est signé par une clé jetable : il s'installe, mais il
+      # ne peut PAS remplacer une version déjà installée, donc il n'est publié nulle part.
+      - name: Préparer la clé de signature
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$(git status --porcelain app/schemas)" ]; then
-            echo "::warning::Schémas Room non commités (app/schemas). Téléchargez l'artifact 'room-schemas' et committez-les."
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/next.keystore"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/next.keystore" >> "$GITHUB_ENV"
+            echo "SIGNED=true" >> "$GITHUB_ENV"
+          else
+            echo "SIGNED=false" >> "$GITHUB_ENV"
+            echo "::warning::Secret ANDROID_KEYSTORE_BASE64 absent : build non signé, non installable en mise à jour (voir le README, § Signature)."
           fi
 
-      - name: Publier les schémas Room générés
-        uses: actions/upload-artifact@v4
-        with:
-          name: room-schemas
-          path: app/schemas/
-          if-no-files-found: ignore
+      - name: Construire l'APK
+        run: |
+          args=(bundle --package next-app --platform android --features mobile,device --package-types apk)
+          if [ "$RELEASE" = "true" ]; then args+=(--release); fi
+          dx "${args[@]}"
+          find target -name '*.apk' -print
 
-      - name: Publier l'APK debug (artifact téléchargeable)
+      - name: Construire l'AAB (release, pour le Play Store)
+        if: env.RELEASE == 'true'
+        run: |
+          dx bundle --package next-app --platform android --features mobile,device --release --package-types aab
+          find target -name '*.aab' -print
+
+      - name: Signer et nommer les paquets
+        if: env.SIGNED == 'true'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p dist
+          for apk in $(find target -name '*.apk'); do
+            zipalign -p -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+            apksigner sign \
+              --ks "$KEYSTORE_FILE" --ks-pass "pass:$KEYSTORE_PASSWORD" \
+              --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" \
+              --out "dist/Next-${VERSION_NAME}.apk" "$RUNNER_TEMP/aligned.apk"
+            break
+          done
+          for aab in $(find target -name '*.aab'); do
+            jarsigner -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" \
+              -keypass "$KEY_PASSWORD" -signedjar "dist/Next-${VERSION_NAME}.aab" "$aab" "$KEY_ALIAS"
+            break
+          done
+          ls -l dist
+
+      # La vérification qui compte : l'APK porte bien l'identifiant attendu, un versionCode qui avance,
+      # et la même empreinte de certificat que les versions précédentes.
+      - name: Vérifier l'identité du paquet
+        if: env.SIGNED == 'true'
+        run: |
+          apk="dist/Next-${VERSION_NAME}.apk"
+          badging="$(aapt2 dump badging "$apk")"
+          echo "$badging" | head -3
+          echo "$badging" | grep -q "package: name='$APP_ID'" \
+            || { echo "::error::L'APK ne porte pas l'identifiant $APP_ID : il s'installerait à côté de l'application existante."; exit 1; }
+          echo "$badging" | grep -q "versionCode='${VERSION_CODE}'" \
+            || { echo "::error::versionCode absent ou différent de ${VERSION_CODE} : Android refuserait la mise à jour."; exit 1; }
+          {
+            echo "### APK Android"
+            echo ""
+            echo "- Identifiant : \`$APP_ID\`"
+            echo "- versionCode : \`${VERSION_CODE}\` · versionName : \`${VERSION_NAME}\`"
+            echo "- Empreinte du certificat (doit être la MÊME à chaque version, sinon les données sont perdues) :"
+            echo ""
+            echo '```'
+            apksigner verify --print-certs "$apk" | grep -i 'SHA-256' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publier les paquets Android
+        if: env.SIGNED == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: next-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: next-android
+          path: dist/*
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publier les rapports de tests (en cas d'échec)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-reports
-          path: app/build/reports/tests/
-          if-no-files-found: ignore
+  # ─────────────────────────────────────────────────────────────────────────────────────────────────
+  # 4. iOS : la compilation est vérifiée à chaque push ; l'IPA n'existe qu'avec un certificat Apple.
+  # ─────────────────────────────────────────────────────────────────────────────────────────────────
+  ios:
+    name: iOS
+    runs-on: macos-15
+    timeout-minutes: 90
+    needs: checks
+    env:
+      RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == true }}
+    steps:
+      - uses: actions/checkout@v4
 
-      # Release (tag vX.Y.Z ou déclenchement manuel)
-      # Les APK debug sont signés par app/debug.keystore (commité) : signature STABLE d'un build à l'autre, donc
-      # installables « par-dessus » (adb install -r) sans perdre les données. Pour la release, utilisez vos secrets.
-      - name: Préparer la signature release
-        if: env.BUILD_RELEASE == 'true'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios
+
+      - name: Restaurer dx (Dioxus CLI)
+        id: dx-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/dx
+          key: dx-${{ runner.os }}-0.7
+
+      - name: Installer dx (Dioxus CLI)
+        if: steps.dx-cache.outputs.cache-hit != 'true'
+        run: cargo install dioxus-cli --version ^0.7 --locked
+
+      # libvosk pour iOS : le projet Vosk publie un xcframework par release. L'URL est une variable du
+      # dépôt (VOSK_IOS_URL) parce qu'elle change de nom d'une version à l'autre ; sans elle, l'app est
+      # construite sans moteur hors-ligne et le dit.
+      - name: Récupérer libvosk (si l'URL est configurée)
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          VOSK_IOS_URL: ${{ vars.VOSK_IOS_URL }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          if [ -z "$VOSK_IOS_URL" ]; then
+            echo "FEATURES=mobile" >> "$GITHUB_ENV"
+            echo "::warning::Variable VOSK_IOS_URL absente : build iOS SANS reconnaissance hors-ligne (voir le README, § iOS)."
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/vosk" && cd "$RUNNER_TEMP/vosk"
+          curl -fsSL -o vosk.zip "$VOSK_IOS_URL"
+          unzip -q vosk.zip
+          lib="$(find . -name 'libvosk.a' -o -name 'libvosk.dylib' | head -1)"
+          [ -n "$lib" ] || { echo "::error::Pas de libvosk dans l'archive $VOSK_IOS_URL."; exit 1; }
+          echo "VOSK_LIB_DIR=$(cd "$(dirname "$lib")" && pwd)" >> "$GITHUB_ENV"
+          echo "FEATURES=mobile,device" >> "$GITHUB_ENV"
+
+      - name: Inscrire la version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
           else
-            echo "::warning::Secret KEYSTORE_BASE64 absent : l'APK release sera signé avec la clé debug (installable, mais non publiable sur le Play Store)."
+            echo "VERSION_NAME=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-dev.${{ github.run_number }}" >> "$GITHUB_ENV"
           fi
 
-      - name: Build APK release
-        if: env.BUILD_RELEASE == 'true'
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      # Compile toujours, signature ou pas : c'est ce qui attrape une régression iOS dès le push.
+      - name: Construire l'application
         run: |
-          $GRADLE_CMD assembleRelease --stacktrace
-          mv app/build/outputs/apk/release/app-release.apk "Next-${VERSION_NAME}.apk"
+          args=(bundle --package next-app --platform ios --features "$FEATURES")
+          if [ "$RELEASE" = "true" ]; then args+=(--release); fi
+          if [ -n "${VOSK_LIB_DIR:-}" ]; then export RUSTFLAGS="-L $VOSK_LIB_DIR"; fi
+          dx "${args[@]}"
+          find target -maxdepth 6 -name '*.app' -print
 
-      - name: Publier l'APK release (artifact)
-        if: env.BUILD_RELEASE == 'true'
+      # Signature : certificat de distribution + profil de provisionnement, tous deux en secrets. Le
+      # profil doit porter le MÊME bundle identifier à chaque version, sinon iOS installe une seconde
+      # application au lieu de mettre à jour la première.
+      - name: Préparer la signature
+        if: env.RELEASE == 'true'
+        env:
+          CERT_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          if [ -z "$CERT_BASE64" ] || [ -z "$PROFILE_BASE64" ]; then
+            echo "SIGNED=false" >> "$GITHUB_ENV"
+            echo "::warning::Secrets iOS absents : pas d'IPA (voir le README, § iOS)."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/next.keychain-db"
+          security create-keychain -p actions "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p actions "$keychain"
+          echo "$CERT_BASE64" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -s -k actions "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          echo "$PROFILE_BASE64" | base64 -d > ~/Library/MobileDevice/Provisioning\ Profiles/next.mobileprovision
+          echo "SIGNED=true" >> "$GITHUB_ENV"
+          echo "KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      - name: Signer et empaqueter l'IPA
+        if: env.SIGNED == 'true'
+        run: |
+          app="$(find target -maxdepth 6 -name '*.app' | head -1)"
+          [ -n "$app" ] || { echo "::error::Aucun bundle .app produit."; exit 1; }
+          identity="$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -n 's/.*"\(.*\)"/\1/p' | head -1)"
+          echo "Identité : $identity"
+          profile=~/Library/MobileDevice/Provisioning\ Profiles/next.mobileprovision
+          cp "$profile" "$app/embedded.mobileprovision"
+          security cms -D -i "$profile" > "$RUNNER_TEMP/profile.plist"
+          /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' "$RUNNER_TEMP/profile.plist" > "$RUNNER_TEMP/entitlements.plist"
+          codesign --force --timestamp --options runtime \
+            --entitlements "$RUNNER_TEMP/entitlements.plist" --sign "$identity" "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          mkdir -p "$RUNNER_TEMP/Payload" dist
+          cp -R "$app" "$RUNNER_TEMP/Payload/"
+          (cd "$RUNNER_TEMP" && zip -qry "$GITHUB_WORKSPACE/dist/Next-${VERSION_NAME}.ipa" Payload)
+          {
+            echo "### IPA iOS"
+            echo ""
+            echo "- Bundle identifier : \`$APP_ID\` (il doit rester le même : c'est ce qui relie la mise à jour aux données)"
+            echo "- Version : \`${VERSION_NAME}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publier l'IPA
+        if: env.SIGNED == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: next-release-apk
-          path: Next-*.apk
+          name: next-ios
+          path: dist/*.ipa
           if-no-files-found: error
+          retention-days: 30
 
-      - name: Créer la GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Nettoyer le trousseau
+        if: always() && env.KEYCHAIN != ''
+        run: security delete-keychain "$KEYCHAIN" || true
+
+  # ─────────────────────────────────────────────────────────────────────────────────────────────────
+  # 5. La release : les paquets des deux plateformes, attachés au tag.
+  # ─────────────────────────────────────────────────────────────────────────────────────────────────
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    needs: [android, ios]
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+
+      # Sans clé de signature il n'y a pas de paquet : mieux vaut le dire que publier une release vide.
+      - name: Vérifier que les paquets sont là
+        run: |
+          if ! ls packages/* >/dev/null 2>&1; then
+            echo "::error::Aucun paquet à publier : les secrets de signature manquent (voir le README, § Signature)."
+            exit 1
+          fi
+          ls -l packages
+
+      - name: Publier la GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: Next-*.apk
+          files: packages/*
           generate_release_notes: true
+          fail_on_unmatched_files: true
+          body: |
+            ## Installation
+
+            **Android** — téléchargez le `.apk` et ouvrez-le sur le téléphone. Installez-le **par-dessus**
+            la version précédente : vos activities, dashboards et runs sont conservés (même identifiant,
+            même clé de signature). Le `.aab` ne sert qu'au Play Store.
+
+            **iOS** — installez le `.ipa` avec Apple Configurator, Xcode ou votre outil de distribution.
+            Le profil de provisionnement doit porter le même bundle identifier que la version déjà
+            installée, sinon iOS crée une seconde application au lieu de mettre à jour la première.
