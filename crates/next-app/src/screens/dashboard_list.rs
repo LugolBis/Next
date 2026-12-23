@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use next_core::model::Dashboard;
 
-use crate::components::Confirm;
+use crate::components::{Confirm, Glyph, Icon, IconButton, Tone};
 use crate::hooks::use_changes;
 use crate::nav::{Nav, Route, Section};
 use crate::screens::home::Home;
@@ -86,7 +86,7 @@ pub fn DashboardListScreen() -> Element {
                 class: "fab",
                 aria_label: "Créer un DashBoard",
                 onclick: move |_| nav.push(Route::EditDashboard(None)),
-                "+"
+                Icon { glyph: Glyph::Plus }
             }
         }
         match pending_delete() {
@@ -136,21 +136,21 @@ fn DashboardCard(item: Item, on_delete: EventHandler<Dashboard>) -> Element {
                 }
                 div { class: "muted", "{widgets} widget(s)" }
             }
-            div { class: "row end",
-                button {
-                    class: "icon-button",
-                    aria_label: "Modifier le DashBoard",
-                    onclick: {
+            div { class: "card-actions",
+                IconButton {
+                    glyph: Glyph::Delete,
+                    tone: Tone::Danger,
+                    label: "Supprimer le DashBoard",
+                    on_click: move |_| on_delete.call(item.dashboard.clone()),
+                }
+                IconButton {
+                    glyph: Glyph::Edit,
+                    tone: Tone::Tonal,
+                    label: "Modifier le DashBoard",
+                    on_click: {
                         let id = id.clone();
                         move |_| nav.push(Route::EditDashboard(Some(id.clone())))
                     },
-                    "✎"
-                }
-                button {
-                    class: "icon-button",
-                    aria_label: "Supprimer le DashBoard",
-                    onclick: move |_| on_delete.call(item.dashboard.clone()),
-                    "🗑"
                 }
             }
         }

@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use next_core::model::{Activity, StepTree};
 
-use crate::components::Confirm;
+use crate::components::{Confirm, Glyph, Icon, IconButton, Tone};
 use crate::hooks::use_changes;
 use crate::nav::{Nav, Route, Section};
 use crate::screens::home::Home;
@@ -60,7 +60,7 @@ pub fn ActivityListScreen() -> Element {
                 class: "fab",
                 aria_label: "Créer une activity",
                 onclick: move |_| nav.push(Route::EditActivity(None)),
-                "+"
+                Icon { glyph: Glyph::Plus }
             }
         }
         match pending_delete() {
@@ -96,33 +96,33 @@ fn ActivityCard(activity: Activity, on_delete: EventHandler<Activity>) -> Elemen
         div { class: "card",
             div { class: "title", "{activity.name}" }
             if !activity.description.trim().is_empty() {
-                div { "{activity.description}" }
+                div { class: "description", "{activity.description}" }
             }
             div { class: "muted", "{steps} étape(s) · {variables} variable(s)" }
-            div { class: "row end",
-                button {
-                    class: "icon-button",
-                    aria_label: "Lancer l'activity",
-                    onclick: {
-                        let id = id.clone();
-                        move |_| nav.push(Route::Run(id.clone()))
-                    },
-                    "▶"
+            div { class: "card-actions",
+                IconButton {
+                    glyph: Glyph::Delete,
+                    tone: Tone::Danger,
+                    label: "Supprimer l'activity",
+                    on_click: move |_| on_delete.call(activity.clone()),
                 }
-                button {
-                    class: "icon-button",
-                    aria_label: "Modifier l'activity",
-                    onclick: {
+                IconButton {
+                    glyph: Glyph::Edit,
+                    tone: Tone::Tonal,
+                    label: "Modifier l'activity",
+                    on_click: {
                         let id = id.clone();
                         move |_| nav.push(Route::EditActivity(Some(id.clone())))
                     },
-                    "✎"
                 }
-                button {
-                    class: "icon-button",
-                    aria_label: "Supprimer l'activity",
-                    onclick: move |_| on_delete.call(activity.clone()),
-                    "🗑"
+                IconButton {
+                    glyph: Glyph::Play,
+                    tone: Tone::Primary,
+                    label: "Lancer l'activity",
+                    on_click: {
+                        let id = id.clone();
+                        move |_| nav.push(Route::Run(id.clone()))
+                    },
                 }
             }
         }

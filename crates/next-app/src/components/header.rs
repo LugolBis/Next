@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 
+use crate::components::{Glyph, IconButton, Menu};
 use crate::nav::{Nav, Section};
 
 /// The header: "Next" (the activities) on the left, "Previous" (the dashboards) on the right, **one
@@ -30,14 +31,13 @@ pub fn HomeHeader(section: Section, on_export: EventHandler<()>, on_import: Even
                 "Previous"
             }
             div { class: "menu-anchor",
-                button {
-                    class: "icon-button",
-                    aria_label: "Sauvegarde",
-                    onclick: move |_| menu_open.toggle(),
-                    "⋮"
+                IconButton {
+                    glyph: Glyph::More,
+                    label: "Sauvegarde",
+                    on_click: move |_| menu_open.toggle(),
                 }
                 if menu_open() {
-                    div { class: "menu",
+                    Menu { on_close: move |_| menu_open.set(false),
                         button {
                             onclick: move |_| {
                                 menu_open.set(false);
@@ -65,12 +65,7 @@ pub fn TopBar(title: String, actions: Element) -> Element {
     let mut nav = use_context::<Nav>();
     rsx! {
         div { class: "topbar",
-            button {
-                class: "icon-button",
-                aria_label: "Retour",
-                onclick: move |_| nav.pop(),
-                "←"
-            }
+            IconButton { glyph: Glyph::Back, label: "Retour", on_click: move |_| nav.pop() }
             h1 { "{title}" }
             {actions}
         }

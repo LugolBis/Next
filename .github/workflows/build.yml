@@ -331,7 +331,8 @@ jobs:
           unzip -q -o "$apk" "lib/$ANDROID_ABI/libmain.so" -d "$symbols"
           exported="$(readelf --dyn-syms -W "$symbols/lib/$ANDROID_ABI/libmain.so")"
           # Et l'inverse : ce que le Kotlin déclare `external` doit s'y trouver, sinon l'appel plante.
-          for native in WryActivity_create NextBackgroundService_nativeStopRequested NextSpeech_nativeFinished; do
+          for native in WryActivity_create NextBackgroundService_nativeStopRequested NextSpeech_nativeFinished \
+                        MainActivity_nativeBackPressed NextFiles_nativeSettled; do
             grep -qw "Java_dev_dioxus_main_$native" <<< "$exported" \
               || { echo "::error::libmain.so n'exporte pas $native, que le Kotlin appelle."; exit 1; }
           done

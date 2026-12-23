@@ -1,10 +1,10 @@
 //! The Android specifics no crate covers: vibration, runtime permissions, the app's data directory and
 //! the foreground service that keeps a run alive with the screen off.
 //!
-//! Everything here goes through JNI against the `Context` that `ndk-context` hands out. Two pieces
+//! Everything here goes through JNI against the `Context` that `ndk-context` hands out. Four pieces
 //! cannot be done from Rust, since Android wants a class of the app's own for them: the foreground
-//! service, and the listener `TextToSpeech` reports to. Both live in the Kotlin file under
-//! `mobile/android/`, and this module only calls their static methods.
+//! service, the listener `TextToSpeech` reports to, the back button, and the file browser. They live in
+//! the Kotlin file under `mobile/android/`, and this module only calls their static methods.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +21,7 @@ use crate::vibration::Vibrator;
 /// The app's own Kotlin classes, all in `mobile/android/MainActivity.kt`.
 const SHIM: &str = "dev.dioxus.main.NextBackgroundService";
 const JOURNAL: &str = "dev.dioxus.main.NextApplication";
+const ACTIVITY: &str = "dev.dioxus.main.MainActivity";
 
 /// Runs `action` with the JNI environment and the app `Context`, or returns `None` when the process has
 /// no Android context (which only happens in a unit test).
@@ -373,6 +374,154 @@ pub extern "C" fn Java_dev_dioxus_main_NextBackgroundService_nativeStopRequested
     let handler = STOP_HANDLER.lock().expect("stop handler").clone();
     if let Some(handler) = handler {
         handler();
+    }
+}
+
+/// What the back button does, registered by the app once it has something to show.
+static BACK_HANDLER: std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = std::sync::Mutex::new(None);
+
+/// Registers what the back button does; replaces any earlier handler.
+pub fn set_back_handler(handler: Arc<dyn Fn() + Send + Sync>) {
+    *BACK_HANDLER.lock().expect("back handler") = Some(handler);
+}
+
+/// Puts the app in the background, the way the back button leaves any app's first screen.
+pub fn leave_app() {
+    with_context(|env, context| call_shim(env, context, ACTIVITY, "leave", "()V", &[])?.v());
+}
+
+/// Called by `MainActivity` when the user goes back. True when the app takes care of it; false while it
+/// is still loading, in which case the activity leaves by itself.
+#[no_mangle]
+pub extern "system" fn Java_dev_dioxus_main_MainActivity_nativeBackPressed(
+    _env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+) -> jni::sys::jboolean {
+    let handler = BACK_HANDLER.lock().expect("back handler").clone();
+    match handler {
+        Some(handler) => {
+            handler();
+            jni::sys::JNI_TRUE
+        }
+        None => jni::sys::JNI_FALSE,
+    }
+}
+
+/// Android's file browser, through the `NextFiles` object of `mobile/android/MainActivity.kt`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct AndroidDocuments;
+
+mod documents {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+
+    use async_trait::async_trait;
+    use jni::objects::{JByteArray, JClass, JObject, JString, JValue};
+    use jni::sys::jlong;
+    use jni::{AttachGuard, JNIEnv};
+    use next_core::service::{NextError, NextResult};
+    use tokio::sync::oneshot;
+
+    use super::{call_shim, with_context, AndroidDocuments};
+    use crate::documents::DocumentPicker;
+
+    const FILES: &str = "dev.dioxus.main.NextFiles";
+
+    /// What became of a request: the file's name and its content (empty after a save), `None` when the
+    /// user gave up, or why it failed.
+    type Outcome = Result<Option<(String, Vec<u8>)>, String>;
+
+    /// The requests the user has not settled yet, by the number each was given.
+    static PENDING: LazyLock<Mutex<HashMap<jlong, oneshot::Sender<Outcome>>>> = LazyLock::new(Mutex::default);
+    static NEXT_ID: AtomicI64 = AtomicI64::new(1);
+
+    /// Never panics on a poisoned lock: one of the callers is Java, which a panic must not cross into.
+    fn pending() -> MutexGuard<'static, HashMap<jlong, oneshot::Sender<Outcome>>> {
+        PENDING.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn failed(reason: String) -> NextError {
+        NextError::ServiceUnavailable(reason)
+    }
+
+    /// Opens the file browser with `launch`, which gets the request's number, then waits for the user for
+    /// as long as they take.
+    async fn ask(
+        launch: impl FnOnce(&mut AttachGuard<'_>, &JObject, jlong) -> jni::errors::Result<()>,
+    ) -> NextResult<Option<(String, Vec<u8>)>> {
+        let (done, outcome) = oneshot::channel();
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        pending().insert(id, done);
+        if with_context(|env, context| launch(env, context, id)).is_none() {
+            pending().remove(&id);
+            return Err(failed("l'explorateur de fichiers ne s'est pas ouvert".into()));
+        }
+        // The sender only goes away with an answer: `NextFiles` settles every request it is given.
+        outcome.await.unwrap_or(Ok(None)).map_err(failed)
+    }
+
+    #[async_trait]
+    impl DocumentPicker for AndroidDocuments {
+        async fn open(&self) -> NextResult<Option<String>> {
+            let picked =
+                ask(|env, context, id| call_shim(env, context, FILES, "open", "(J)V", &[JValue::Long(id)])?.v())
+                    .await?;
+            let Some((name, content)) = picked else { return Ok(None) };
+            match String::from_utf8(content) {
+                // Some editors sign their UTF-8 with a mark that JSON does not allow.
+                Ok(text) => Ok(Some(text.trim_start_matches('\u{feff}').to_string())),
+                Err(_) => Err(failed(format!("« {name} » n'est pas un fichier texte"))),
+            }
+        }
+
+        async fn save(&self, name: &str, text: &str) -> NextResult<Option<String>> {
+            let saved = ask(|env, context, id| {
+                let name = env.new_string(name)?;
+                let content = env.byte_array_from_slice(text.as_bytes())?;
+                call_shim(
+                    env,
+                    context,
+                    FILES,
+                    "save",
+                    "(JLjava/lang/String;[B)V",
+                    &[JValue::Long(id), JValue::Object(&name), JValue::Object(&content)],
+                )?
+                .v()
+            })
+            .await?;
+            Ok(saved.map(|(name, _)| name))
+        }
+    }
+
+    /// Called by `NextFiles` once a request is settled. With neither a name nor an error, the user gave up.
+    #[no_mangle]
+    pub extern "system" fn Java_dev_dioxus_main_NextFiles_nativeSettled(
+        mut env: JNIEnv,
+        _class: JClass,
+        id: jlong,
+        name: JString,
+        content: JByteArray,
+        error: JString,
+    ) {
+        let mut text = |value: &JString| -> Option<String> {
+            if value.is_null() {
+                return None;
+            }
+            Some(env.get_string(value).map(String::from).unwrap_or_default())
+        };
+        let outcome = match (text(&error), text(&name)) {
+            (Some(reason), _) => Err(reason),
+            (None, None) => Ok(None),
+            (None, Some(name)) if content.is_null() => Ok(Some((name, Vec::new()))),
+            (None, Some(name)) => match env.convert_byte_array(&content) {
+                Ok(content) => Ok(Some((name, content))),
+                Err(error) => Err(error.to_string()),
+            },
+        };
+        if let Some(done) = pending().remove(&id) {
+            let _ = done.send(outcome);
+        }
     }
 }
 

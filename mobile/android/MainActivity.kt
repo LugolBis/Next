@@ -3,10 +3,12 @@
 // `dx` writes this file as `dev/dioxus/main/MainActivity.kt` (see `[application] android_main_activity`
 // in Dioxus.toml) and it is the only Kotlin file the project owns, so everything Android wants a class
 // for lives here too: the foreground service that keeps the microphone alive with the screen off, the
-// listener the speech engine reports to, and the journal a crash is written into.
+// listener the speech engine reports to, the back button, the file browser, and the journal a crash is
+// written into.
 //
-// Everything Rust calls is a `@JvmStatic` method. Two calls go the other way: `nativeStopRequested`,
-// for "Arrêter" on the notification, and `NextSpeech.nativeFinished`, once a text has been read.
+// Everything Rust calls is a `@JvmStatic` method. Four calls go the other way: `nativeStopRequested`, for
+// "Arrêter" on the notification; `NextSpeech.nativeFinished`, once a text has been read;
+// `MainActivity.nativeBackPressed`; and `NextFiles.nativeSettled`, once the user has picked a file.
 //
 // User-facing strings are in French, like the rest of the application.
 
@@ -25,15 +27,20 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import java.lang.ref.WeakReference
 import java.util.Locale
 
 typealias BuildConfig = com.next.app.BuildConfig
@@ -407,8 +414,156 @@ object NextSpeech {
     }
 }
 
+/**
+ * Lets the user pick a file with Android's own browser: any folder, a USB key, a cloud drive that plugs
+ * into it. The app is handed that one file and nothing else, so it needs no permission.
+ *
+ * Rust numbers its requests and hears back through [nativeSettled], once for each: with a name when it
+ * worked, with an error when it did not, with neither when the user gave up. Only one browser can be open
+ * at a time, so a request that finds another waiting takes its place.
+ */
+object NextFiles {
+    private class Request(val id: Long, val content: ByteArray?)
+
+    /** Far beyond any backup, and short of what would bring the app down: any file may be picked. */
+    private const val SIZE_LIMIT = 64 * 1024 * 1024
+
+    private val main = Handler(Looper.getMainLooper())
+    private var waiting: Request? = null
+
+    /** Implemented in Rust. */
+    @JvmStatic
+    external fun nativeSettled(id: Long, name: String?, content: ByteArray?, error: String?)
+
+    /** Asks for a file to read. */
+    @JvmStatic
+    fun open(id: Long) = ask(Request(id, null)) {
+        // Every type: a `.json` is announced as text, or as unknown data, depending on where it lives,
+        // and a filter would grey out the very file the user came for.
+        it.openDocument.launch(arrayOf("*/*"))
+    }
+
+    /** Asks where to write `content`, offering `name`. */
+    @JvmStatic
+    fun save(id: Long, name: String, content: ByteArray) = ask(Request(id, content)) {
+        it.createDocument.launch(name)
+    }
+
+    private fun ask(request: Request, launch: (MainActivity) -> Unit) {
+        main.post {
+            waiting?.let { nativeSettled(it.id, null, null, null) }
+            waiting = request
+            try {
+                launch(MainActivity.current?.get() ?: throw IllegalStateException("aucune fenêtre ouverte"))
+            } catch (e: Exception) {
+                waiting = null
+                nativeSettled(request.id, null, null, "l'explorateur de fichiers ne s'est pas ouvert ($e)")
+            }
+        }
+    }
+
+    /** The browser closed, on the file at `uri` or on nothing. */
+    fun picked(context: Context, uri: Uri?) {
+        // Nothing waits when Android stopped the app behind the browser and started it again.
+        val request = waiting ?: return
+        waiting = null
+        if (uri == null) {
+            nativeSettled(request.id, null, null, null)
+            return
+        }
+        // Not on the main thread: the file may be on a drive that has to be reached over the network.
+        Thread {
+            try {
+                val content = request.content
+                if (content == null) {
+                    nativeSettled(request.id, nameOf(context, uri), read(context, uri), null)
+                } else {
+                    write(context, uri, content)
+                    nativeSettled(request.id, nameOf(context, uri), null, null)
+                }
+            } catch (e: Exception) {
+                nativeSettled(request.id, null, null, e.message ?: e.toString())
+            }
+        }.start()
+    }
+
+    private fun read(context: Context, uri: Uri): ByteArray {
+        val input = context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("fichier illisible")
+        return input.use {
+            val content = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = it.read(buffer)
+                if (count < 0) break
+                content.write(buffer, 0, count)
+                if (content.size() > SIZE_LIMIT) throw java.io.IOException("fichier trop volumineux")
+            }
+            content.toByteArray()
+        }
+    }
+
+    private fun write(context: Context, uri: Uri, content: ByteArray) {
+        // `t` empties the file first: the user may have chosen to replace a longer one.
+        val output = context.contentResolver.openOutputStream(uri, "wt")
+            ?: throw java.io.IOException("emplacement inaccessible")
+        output.use { it.write(content) }
+    }
+
+    /** The name the user knows the file by; the address says little about it. */
+    private fun nameOf(context: Context, uri: Uri): String {
+        val name = try {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        } catch (ignored: Exception) {
+            null
+        }
+        return name ?: uri.lastPathSegment ?: "fichier"
+    }
+}
+
 /** The activity Dioxus renders into; `WryActivity` is generated by wry at build time. */
-class MainActivity : WryActivity()
+class MainActivity : WryActivity() {
+    // Android wants both registered before the activity starts, hence here.
+    internal val openDocument =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { NextFiles.picked(applicationContext, it) }
+    internal val createDocument =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
+            NextFiles.picked(applicationContext, it)
+        }
+
+    // wry's own handling walks the web page's history, and Next has a single page.
+    override val handleBackNavigation: Boolean = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        current = WeakReference(this)
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    // Rust knows which screen is open; it calls [leave] when there is none to go back to.
+                    if (!nativeBackPressed()) leave()
+                }
+            },
+        )
+    }
+
+    companion object {
+        /** The activity on screen. Weak, so that one Android has closed can go. */
+        internal var current: WeakReference<MainActivity>? = null
+
+        /** Implemented in Rust. False while the interface is not there to answer. */
+        @JvmStatic
+        external fun nativeBackPressed(): Boolean
+
+        /** Puts the app in the background without closing it: a run goes on. */
+        @JvmStatic
+        fun leave() {
+            Handler(Looper.getMainLooper()).post { current?.get()?.moveTaskToBack(true) }
+        }
+    }
+}
 
 /**
  * Foreground service of type `microphone`: a persistent notification with an "Arrêter" action, plus a

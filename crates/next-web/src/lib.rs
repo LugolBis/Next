@@ -49,6 +49,8 @@ pub fn platform() -> Platform {
         // The browser asks the user itself, when the recognizer opens the microphone; there is no
         // permission the app could check beforehand.
         permissions: Arc::new(AllowAll),
+        // Files go through `files` instead: a page offers a download, and keeps copies of its own.
+        documents: None,
         // Named, not opened: the data lives in the browser's storage, and the screens only show this.
         paths: AppPaths::named("navigateur"),
     }

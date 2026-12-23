@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 
 use crate::components::{Dialog, HomeHeader, Toast};
+use crate::exchange::Offer;
 use crate::nav::Section;
 use crate::state::AppState;
 
@@ -21,8 +22,6 @@ pub fn Home(section: Section, children: Element) -> Element {
     let mut message = use_signal(|| Option::<String>::None);
     let mut backup = use_signal(|| Backup::Idle);
 
-    // Export writes into the app's data directory and names the file it wrote: on a phone there is no
-    // file picker to hand the text to, and on Android that directory is reachable over USB.
     let export = {
         let state = state.clone();
         move |_| {
@@ -38,7 +37,9 @@ pub fn Home(section: Section, children: Element) -> Element {
                     }
                 };
                 match crate::exchange::save(&state, &name, text).await {
-                    Ok(where_it_went) => message.set(Some(format!("Sauvegarde exportée : {where_it_went}"))),
+                    Ok(Some(where_it_went)) => message.set(Some(format!("Sauvegarde exportée : {where_it_went}"))),
+                    // The user closed the file browser: they know nothing was written.
+                    Ok(None) => {}
                     Err(error) => message.set(Some(format!("Échec de l'export : {error}"))),
                 }
             });
@@ -50,7 +51,12 @@ pub fn Home(section: Section, children: Element) -> Element {
         move |_| {
             let state = state.clone();
             spawn(async move {
-                backup.set(Backup::Choosing(crate::exchange::offered(&state).await));
+                match crate::exchange::open(&state).await {
+                    Ok(Offer::Picked(Some(text))) => message.set(Some(restored(&state, &text).await)),
+                    Ok(Offer::Picked(None)) => {}
+                    Ok(Offer::Listed(names)) => backup.set(Backup::Choosing(names)),
+                    Err(error) => message.set(Some(format!("Échec de l'import : {error}"))),
+                }
             });
         }
     };
@@ -61,20 +67,11 @@ pub fn Home(section: Section, children: Element) -> Element {
             let state = state.clone();
             backup.set(Backup::Idle);
             spawn(async move {
-                let text = match crate::exchange::load(&state, &name).await {
-                    Ok(text) => text,
-                    Err(error) => {
-                        message.set(Some(format!("Échec de l'import : {error}")));
-                        return;
-                    }
+                let outcome = match crate::exchange::load(&state, &name).await {
+                    Ok(text) => restored(&state, &text).await,
+                    Err(error) => format!("Échec de l'import : {error}"),
                 };
-                match state.backup().import(&text).await {
-                    Ok(report) => message.set(Some(format!(
-                        "Sauvegarde importée : {} activity(ies), {} dashboard(s), {} run(s).",
-                        report.activities, report.dashboards, report.runs
-                    ))),
-                    Err(error) => message.set(Some(format!("Échec de l'import : {error}"))),
-                }
+                message.set(Some(outcome));
             });
         }
     };
@@ -130,5 +127,16 @@ pub fn Home(section: Section, children: Element) -> Element {
             },
             None => rsx! {},
         }
+    }
+}
+
+/// Imports a backup, and says what came of it.
+async fn restored(state: &AppState, text: &str) -> String {
+    match state.backup().import(text).await {
+        Ok(report) => format!(
+            "Sauvegarde importée : {} activity(ies), {} dashboard(s), {} run(s).",
+            report.activities, report.dashboards, report.runs
+        ),
+        Err(error) => format!("Échec de l'import : {error}"),
     }
 }

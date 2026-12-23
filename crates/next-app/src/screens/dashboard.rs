@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use next_core::bi::WidgetResult;
 
-use crate::components::TopBar;
+use crate::components::{Glyph, IconButton, TopBar};
 use crate::nav::{Nav, Route};
 use crate::screens::charts::SeriesChart;
 use crate::state::AppState;
@@ -46,17 +46,11 @@ pub fn DashboardScreen(dashboard_id: String) -> Element {
             TopBar {
                 title,
                 actions: rsx! {
-                    button {
-                        class: "icon-button",
-                        aria_label: "Actualiser",
-                        onclick: move |_| reload += 1,
-                        "⟳"
-                    }
-                    button {
-                        class: "icon-button",
-                        aria_label: "Modifier le DashBoard",
-                        onclick: move |_| nav.push(Route::EditDashboard(Some(edit_id.clone()))),
-                        "✎"
+                    IconButton { glyph: Glyph::Refresh, label: "Actualiser", on_click: move |_| reload += 1 }
+                    IconButton {
+                        glyph: Glyph::Edit,
+                        label: "Modifier le DashBoard",
+                        on_click: move |_| nav.push(Route::EditDashboard(Some(edit_id.clone()))),
                     }
                 },
             }

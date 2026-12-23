@@ -35,13 +35,16 @@
 
     <!-- The data lives in the app's own directory, which an update keeps. Auto Backup is what also
          carries it across a reinstall or a new phone; it is the default, written here so that no later
-         edit takes it away by accident. -->
+         edit takes it away by accident.
+
+         `dx` writes a stock launcher icon of its own (`ic_launcher`) and has no setting for another, so
+         ours goes by a different name: crates/next-app/build.rs puts mobile/android/res/ next to it. -->
     <application
         android:name="dev.dioxus.main.NextApplication"
         android:hasCode="true"
         android:allowBackup="true"
         android:fullBackupOnly="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/next_launcher"
         android:label="@string/app_name"
         android:extractNativeLibs="true"
         android:allowNativeHeapPointerTagging="false"

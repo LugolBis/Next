@@ -7,7 +7,7 @@ use next_core::model::Activity;
 use next_platform::permissions::permission;
 use next_runtime::{RowKind, RunController, RunState, StepState, StepStatus};
 
-use crate::components::{BlockRow, TopBar};
+use crate::components::{BlockRow, BlockScroll, Glyph, Icon, TopBar};
 use crate::state::AppState;
 
 /// Mirrors the run controller's state into a signal the screen can read.
@@ -149,6 +149,7 @@ pub fn RunScreen(activity_id: String) -> Element {
                     class: "filled",
                     disabled: no_steps || busy_elsewhere,
                     onclick: on_primary,
+                    Icon { glyph: if running { Glyph::Stop } else { Glyph::Play } }
                     if running { "Arrêter" } else { "Démarrer" }
                 }
                 if busy_elsewhere {
@@ -212,7 +213,7 @@ pub fn RunScreen(activity_id: String) -> Element {
                     }
                 }
             }
-            div { class: "blocks",
+            BlockScroll { depth: steps.iter().map(|row| row.depth).max().unwrap_or(0),
                 for row in steps {
                     RunRow { key: "{row.id}", row: row.clone() }
                 }
@@ -269,7 +270,8 @@ fn RunRow(row: StepState) -> Element {
                                 onclick: move |_| {
                                     state.controller().resume();
                                 },
-                                "▶ Reprendre ici"
+                                Icon { glyph: Glyph::Play }
+                                "Reprendre ici"
                             }
                         }
                     }
@@ -283,16 +285,16 @@ fn RunRow(row: StepState) -> Element {
 fn StatusIcon(status: StepStatus) -> Element {
     match status {
         StepStatus::Pending => rsx! {
-            span { class: "status", "•" }
+            span { class: "status", span { class: "pending-dot" } }
         },
         StepStatus::Running => rsx! {
             span { class: "status", div { class: "spinner small" } }
         },
         StepStatus::Done => rsx! {
-            span { class: "status done", aria_label: "Terminé", "✓" }
+            span { class: "status done", aria_label: "Terminé", Icon { glyph: Glyph::Check } }
         },
         StepStatus::Failed => rsx! {
-            span { class: "status failed", aria_label: "Échec", "✕" }
+            span { class: "status failed", aria_label: "Échec", Icon { glyph: Glyph::Cross } }
         },
     }
 }

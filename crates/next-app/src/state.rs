@@ -11,7 +11,7 @@ use next_core::time::Clock;
 use next_listener::PackLibrary;
 use next_platform::paths::AppPaths;
 use next_platform::permissions::{default_platform_permissions, PlatformPermissions};
-use next_platform::Platform;
+use next_platform::{DocumentPicker, Platform};
 use next_runtime::RunController;
 use next_services::{all_services, DashboardSource, ListenerDeps, ServiceDeps};
 use next_storage::{
@@ -41,6 +41,7 @@ struct Inner {
     models: Arc<dyn PackLibrary>,
     permissions: Arc<dyn PermissionChecker>,
     device: Option<Arc<dyn PlatformPermissions>>,
+    documents: Option<Arc<dyn DocumentPicker>>,
     paths: AppPaths,
 }
 
@@ -133,6 +134,7 @@ impl AppState {
                 models,
                 permissions: Arc::clone(&platform.permissions),
                 device: default_platform_permissions(),
+                documents: platform.documents.clone(),
                 paths,
             }),
         })
@@ -178,6 +180,11 @@ impl AppState {
     /// build with no platform behind it, where the screens simply leave those buttons out.
     pub fn device(&self) -> Option<&Arc<dyn PlatformPermissions>> {
         self.inner.device.as_ref()
+    }
+
+    /// The device's file browser. `None` where there is none to open; see [`crate::exchange`].
+    pub fn documents(&self) -> Option<&Arc<dyn DocumentPicker>> {
+        self.inner.documents.as_ref()
     }
 
     pub fn paths(&self) -> &AppPaths {
