@@ -39,7 +39,10 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # On annule volontiers un build de branche dépassé, jamais un build de `main` ni de tag : celui-là
+  # met la version web en ligne et publie la release, et l'interrompre à mi-chemin laisse le site sur
+  # la version précédente sans que rien ne le dise.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v') }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -63,6 +66,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2
 
@@ -74,6 +78,16 @@ jobs:
 
       - name: Tests
         run: cargo test --workspace
+
+      # Le code qui parle au matériel vit derrière la feature `device`, qu'aucune vérification
+      # ci-dessus n'active : `cargo clippy --workspace` prend les features par défaut, qui sont vides.
+      # Il ne se compilait donc que dans le job Android, dix minutes plus tard, et un `&config` de trop
+      # y a dormi jusque-là. L'hôte ne peut pas prendre le relais — cpal veut les en-têtes ALSA, tts
+      # ceux de speech-dispatcher — mais la cible wasm, si : les backends web de ces deux bibliothèques
+      # n'ont aucune bibliothèque native à construire, et leur API publique, elle, est la même partout.
+      # `download` reste dehors, faute de pouvoir compiler aws-lc-sys pour wasm.
+      - name: Vérifier le code matériel (features `audio` et `speech`)
+        run: cargo check -p next-platform --features audio,speech --target wasm32-unknown-unknown
 
       # Garde-fou persistance : une migration destructive effacerait les runs des utilisateurs.
       # Les migrations SQLite sont additives et numérotées (crates/next-storage/src/database.rs) ; un
@@ -145,7 +159,14 @@ jobs:
     timeout-minutes: 90
     needs: checks
     env:
-      # Un versionCode qui ne recule jamais : Android refuse d'installer une version antérieure.
+      # L'architecture des téléphones Android. Sans cible explicite, `dx` construit pour x86_64, qui
+      # n'existe que sur les émulateurs : le paquet ne s'installe alors sur aucun appareil réel. Pour
+      # couvrir aussi les vieux téléphones 32 bits, il faudrait une seconde passe en
+      # armv7-linux-androideabi / armeabi-v7a, au prix d'une compilation Rust de plus.
+      ANDROID_TARGET: aarch64-linux-android
+      ANDROID_ABI: arm64-v8a
+      # Le numéro de la série, qui sert à nommer le fichier (le versionCode du paquet, lui, est fixé
+      # par `dx` ; voir l'étape « Déterminer la version »).
       VERSION_CODE: ${{ github.run_number }}
       RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == true }}
     steps:
@@ -164,7 +185,14 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      # La v3 installe par défaut le paquet « tools », retiré du SDK depuis des années : avec les
+      # cmdline-tools actuels (16.0) elle échoue donc systématiquement, sur « Failed to find package
+      # 'tools' ». La v4 a corrigé ce défaut ; on l'écrit quand même en toutes lettres, pour ne plus
+      # dépendre de ce qu'il vaudra demain. Le reste du SDK est installé à l'étape suivante, avec des
+      # versions choisies.
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
       - name: Installer le NDK et les build-tools
         run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
@@ -180,11 +208,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cargo/bin/dx
-          key: dx-${{ runner.os }}-0.7
+          key: dx-${{ runner.os }}-0.7.12
 
+      # Version fixe, et la même dans la clé du cache : avec `^0.7`, la clé ne changeait jamais, donc
+      # le binaire mis en cache ne se renouvelait plus. `dx` annonce « dx and dioxus versions are
+      # incompatible! » parce que la bibliothèque dioxus s'arrête à 0.7.10 là où son outil va jusqu'à
+      # 0.7.12 ; le message est attendu et sans effet — la version web se construit avec.
       - name: Installer dx (Dioxus CLI)
         if: steps.dx-cache.outputs.cache-hit != 'true'
-        run: cargo install dioxus-cli --version ^0.7 --locked
+        run: cargo install dioxus-cli --version =0.7.12 --locked
 
       # libvosk par ABI : l'AAR publié sur Maven Central contient les .so, rien d'autre à compiler.
       # La reconnaissance reste entièrement locale ; c'est juste la bibliothèque qui vient de là.
@@ -195,8 +227,12 @@ jobs:
           curl -fsSL -o vosk.aar "$url"
           unzip -q vosk.aar -d aar
           find aar -name 'libvosk.so' -print
-          # Un chemin de link par ABI : chaque cible Rust trouve ainsi SON libvosk, quel que soit le
-          # nombre d'ABI que dx construit.
+          # Deux arguments par ABI, et ils ne servent pas à la même chose. `-L` donne au linker le
+          # dossier où trouver `-lvosk`, que le crate `vosk` réclame. `-C link-arg=<le .so lui-même>`
+          # nomme le fichier : `dx` relit les arguments du linker et recopie dans jniLibs chacun de
+          # ceux qui finissent par `.so` — c'est ainsi qu'il embarque déjà libc++_shared et OpenSSL.
+          # Avec le seul dossier, rien ne correspondait, et le paquet sortait sans libvosk : l'éditeur
+          # de liens dynamique abandonnait au lancement, l'application ne s'ouvrait pas.
           declare -A targets=(
             [arm64-v8a]=CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS
             [armeabi-v7a]=CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS
@@ -207,20 +243,31 @@ jobs:
             dir="$GITHUB_WORKSPACE/target/vosk/$abi"
             mkdir -p "$dir"
             cp "aar/jni/$abi/libvosk.so" "$dir/"
-            echo "${targets[$abi]}=-L $dir" >> "$GITHUB_ENV"
+            echo "${targets[$abi]}=-L $dir -C link-arg=$dir/libvosk.so" >> "$GITHUB_ENV"
           done
 
-      - name: Inscrire la version dans le manifeste
+      # Le paquet tient ses deux numéros du build.gradle.kts que `dx` génère, et non du manifeste, que
+      # Gradle ignore sur ce point : le versionName est la version du workspace, le versionCode vaut 1
+      # — codé en dur dans son gabarit, sans réglage pour l'en sortir. Les réécrire dans le manifeste
+      # ne changeait donc rien au paquet. Reste ce qui est vraiment à tenir : qu'un tag n'annonce pas
+      # une version que Cargo.toml ne porte pas, puisque c'est Cargo.toml que l'APK affichera.
+      - name: Déterminer la version
         run: |
+          CRATE_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          [ -n "$CRATE_VERSION" ] || { echo "::error file=Cargo.toml::version introuvable."; exit 1; }
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            VERSION_NAME="${GITHUB_REF_NAME#v}"
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VERSION" != "$CRATE_VERSION" ]; then
+              echo "::error file=Cargo.toml::Le tag v${TAG_VERSION} et la version du workspace (${CRATE_VERSION}) divergent : l'APK afficherait ${CRATE_VERSION}. Mettez Cargo.toml à jour avant de taguer."
+              exit 1
+            fi
+            VERSION_NAME="$TAG_VERSION"
           else
-            VERSION_NAME="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-dev.${VERSION_CODE}"
+            VERSION_NAME="${CRATE_VERSION}-dev.${VERSION_CODE}"
           fi
+          echo "CRATE_VERSION=$CRATE_VERSION" >> "$GITHUB_ENV"
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
-          sed -i "s/android:versionCode=\"[^\"]*\"/android:versionCode=\"${VERSION_CODE}\"/" mobile/android/AndroidManifest.xml
-          sed -i "s/android:versionName=\"[^\"]*\"/android:versionName=\"${VERSION_NAME}\"/" mobile/android/AndroidManifest.xml
-          grep -E 'android:version' mobile/android/AndroidManifest.xml
+          echo "paquet : ${CRATE_VERSION} · fichier : Next-${VERSION_NAME}.apk"
 
       # La clé de signature. Sans secret, l'APK est signé par une clé jetable : il s'installe, mais il
       # ne peut PAS remplacer une version déjà installée, donc il n'est publié nulle part.
@@ -239,10 +286,30 @@ jobs:
 
       - name: Construire l'APK
         run: |
-          args=(bundle --package next-app --platform android --features mobile,device --package-types apk)
+          args=(bundle --package next-app --platform android --features mobile,device
+                --package-types apk --target "$ANDROID_TARGET")
           if [ "$RELEASE" = "true" ]; then args+=(--release); fi
           dx "${args[@]}"
-          find target -name '*.apk' -print
+          jni="$(find target/dx -type d -path "*/app/src/main/jniLibs/$ANDROID_ABI" -print -quit)"
+          echo "bibliothèques natives remises à Gradle ($jni) :"
+          ls -lL "$jni" 2>/dev/null || echo "::warning::jniLibs/$ANDROID_ABI introuvable."
+
+      # Ce que contient le paquet décide s'il s'installe et s'il démarre ; rien d'autre dans la chaîne
+      # ne le regarde. Le premier APK que cette pipeline a signé portait la seule ABI x86_64 et pas de
+      # libvosk : vert de bout en bout, et inutilisable.
+      - name: Vérifier le contenu du paquet
+        run: |
+          apk="$(find target -name '*.apk' -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)"
+          [ -n "$apk" ] || { echo "::error::aucun APK produit."; exit 1; }
+          echo "APK_BUILT=$apk" >> "$GITHUB_ENV"
+          echo "ABI empaquetées :"; unzip -l "$apk" | grep -oE 'lib/[^/]+/' | sort -u
+          for lib in libmain.so libvosk.so; do
+            unzip -l "$apk" | grep -q "lib/$ANDROID_ABI/$lib" \
+              || { echo "::error::$lib absent de lib/$ANDROID_ABI : l'application ne démarrerait pas."; exit 1; }
+          done
+          unzip -l "$apk" | grep -qE 'lib/(x86|x86_64)/' \
+            && echo "::warning::Le paquet contient une ABI d'émulateur, ce qui l'alourdit sans servir sur un téléphone."
+          echo "contenu natif conforme : $apk"
 
       - name: Signer et nommer les paquets
         if: env.SIGNED == 'true'
@@ -252,14 +319,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           mkdir -p dist
-          for apk in $(find target -name '*.apk'); do
-            zipalign -p -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
-            apksigner sign \
-              --ks "$KEYSTORE_FILE" --ks-pass "pass:$KEYSTORE_PASSWORD" \
-              --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" \
-              --out "dist/Next-${VERSION_NAME}.apk" "$RUNNER_TEMP/aligned.apk"
-            break
-          done
+          zipalign -p -f 4 "$APK_BUILT" "$RUNNER_TEMP/aligned.apk"
+          apksigner sign \
+            --ks "$KEYSTORE_FILE" --ks-pass "pass:$KEYSTORE_PASSWORD" \
+            --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" \
+            --out "dist/Next-${VERSION_NAME}.apk" "$RUNNER_TEMP/aligned.apk"
           ls -l dist
 
       # La vérification qui compte : l'APK porte bien l'identifiant attendu, un versionCode qui avance,
@@ -272,13 +336,18 @@ jobs:
           echo "$badging" | head -3
           echo "$badging" | grep -q "package: name='$APP_ID'" \
             || { echo "::error::L'APK ne porte pas l'identifiant $APP_ID : il s'installerait à côté de l'application existante."; exit 1; }
-          echo "$badging" | grep -q "versionCode='${VERSION_CODE}'" \
-            || { echo "::error::versionCode absent ou différent de ${VERSION_CODE} : Android refuserait la mise à jour."; exit 1; }
+          echo "$badging" | grep -q "versionName='${CRATE_VERSION}'" \
+            || { echo "::error::L'APK n'affiche pas la version du workspace (${CRATE_VERSION})."; exit 1; }
+          # Le niveau minimal décide de ce sur quoi l'application accepte de s'installer, et le service
+          # d'avant-plan de type `microphone` n'existe pas avant Android 8.
+          echo "$badging" | grep -q "minSdkVersion:'26'" \
+            || { echo "::error file=Dioxus.toml::minSdk doit rester 26 ([android] min_sdk) : plus bas, l'application s'installe sur un Android qui ne sait pas tenir l'écoute écran éteint."; exit 1; }
           {
             echo "### APK Android"
             echo ""
             echo "- Identifiant : \`$APP_ID\`"
-            echo "- versionCode : \`${VERSION_CODE}\` · versionName : \`${VERSION_NAME}\`"
+            echo "- Version du paquet : \`${CRATE_VERSION}\` · fichier : \`Next-${VERSION_NAME}.apk\`"
+            echo "- versionCode : \`1\` — \`dx\` le fixe et n'expose aucun réglage. Une mise à jour s'installe quand même (même identifiant, même clé, numéro égal et non inférieur), mais Android ne refusera pas un APK plus ancien : fiez-vous au nom du fichier."
             echo "- Empreinte du certificat (doit être la MÊME à chaque version, sinon les données sont perdues) :"
             echo ""
             echo '```'
@@ -322,11 +391,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cargo/bin/dx
-          key: dx-${{ runner.os }}-0.7
+          key: dx-${{ runner.os }}-0.7.12
 
+      # Version fixe, et la même dans la clé du cache : avec `^0.7`, la clé ne changeait jamais, donc
+      # le binaire mis en cache ne se renouvelait plus. `dx` annonce « dx and dioxus versions are
+      # incompatible! » parce que la bibliothèque dioxus s'arrête à 0.7.10 là où son outil va jusqu'à
+      # 0.7.12 ; le message est attendu et sans effet — la version web se construit avec.
       - name: Installer dx (Dioxus CLI)
         if: steps.dx-cache.outputs.cache-hit != 'true'
-        run: cargo install dioxus-cli --version ^0.7 --locked
+        run: cargo install dioxus-cli --version =0.7.12 --locked
 
       # Le garde-fou qui compte pour le web : tout le code doit compiler pour WebAssembly. Sans lui,
       # une dépendance qui n'existe que sur un téléphone casserait la version iOS sans prévenir.

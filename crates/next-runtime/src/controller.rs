@@ -218,6 +218,12 @@ impl RunController {
             let run = engine.run(activity, Some(handler), events);
             let pump = async {
                 while let Some(event) = incoming.recv().await {
+                    // Un run annulé n'a plus rien à dire : sans ce garde, les événements que le moteur
+                    // émet entre l'annulation et l'abandon de sa future écrasent le message laissé par
+                    // `cancel_run` — « Activity arrêtée sur une erreur. » à la place de l'interruption.
+                    if controller.jobs.lock().expect("jobs").current_run != my_run {
+                        break;
+                    }
                     let mut next = state.borrow().clone();
                     reduce(&mut next, event);
                     if background_session.is_running() {
@@ -288,6 +294,18 @@ impl RunController {
 
     /// Stops at once, whatever the situation (paused included): the engine's future is dropped.
     fn cancel_run(&self, reason: &str) {
+        // L'ordre compte. Le signal part d'abord : le `select!` étant `biased`, la future du moteur est
+        // abandonnée dès que la tâche est repolled, donc l'étape en pause ne reprend pas et celles qui
+        // suivent ne sont jamais atteintes. Réveiller l'étape d'abord — ce que fait `pending.clear()`,
+        // puisqu'un `sender` relâché se lit comme un abandon — laissait le moteur dérouler l'échec et
+        // courir contre l'annulation : sur une machine chargée, c'était lui qui gagnait.
+        {
+            let mut jobs = self.jobs.lock().expect("jobs");
+            jobs.current_run += 1;
+            if let Some(cancel) = jobs.cancel.take() {
+                let _ = cancel.send(());
+            }
+        }
         self.pending.clear();
         let mut state = self.state.borrow().clone();
         if state.running {
@@ -298,10 +316,6 @@ impl RunController {
             }
             state.clear_resumable();
             self.state.send_replace(state);
-        }
-        let mut jobs = self.jobs.lock().expect("jobs");
-        if let Some(cancel) = jobs.cancel.take() {
-            let _ = cancel.send(());
         }
         self.background.stop();
     }

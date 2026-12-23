@@ -77,6 +77,10 @@ The full, always-current catalogue - parameters, types, defaults, slots, permiss
 
 **Sideload it on Android**
 
+The APK is built for **arm64 (`arm64-v8a`)**, which is every Android phone sold for years now. A 32-bit
+device will refuse to install it; building for `armeabi-v7a` as well is a second line in the workflow
+and a second Rust compilation, so it is not done until someone needs it.
+
 1. Download the `.apk` on your phone (or copy it over).
 2. Allow *Install unknown apps* for your browser / file manager when Android asks.
 3. Open the APK and tap **Install** - or, from a computer: `adb install -r Next-<version>.apk`.
@@ -272,7 +276,7 @@ Everything Next records is yours and stays on your device: the activities, the d
 |---|---|
 | The identifier, `com.next.app` | `[bundle] identifier` in `Dioxus.toml`. A different one is a different app, installed beside the old one. |
 | The signing key | Android refuses to install a build signed with another key over an existing one; the only way through is an uninstall, which erases the data. |
-| The direction of `versionCode` | It only ever increases; Android refuses to go backwards. |
+| The `versionCode` | `dx` writes `1` into the Gradle file it generates and offers no setting for it, so every build carries the same number. An update still installs - Android refuses a *lower* code, not an equal one - but it will not stop you from installing an older APK over a newer one. The file name is what tells them apart. |
 
 The web app has one equivalent rule, and it is the address: **the data belongs to the site**. Served from another domain, or another path, the browser sees a different site with empty storage. Export a backup before moving the page.
 
@@ -474,12 +478,16 @@ Everything lives in [`.github/workflows/build.yml`](.github/workflows/build.yml)
 |---|---|---|
 | **Vérifications** | every push and PR | `cargo fmt --check`, `cargo clippy -D warnings`, the whole test suite, and the persistence guard rails (no destructive migration, identifier unchanged, backup still declared) |
 | **Documentation** | push to `main` | Regenerates the skill from `next-catalog` and commits it if it moved |
-| **Android** | every push and PR | Fetches the NDK and `libvosk`, builds the APK with `dx`, signs it, then **verifies** the identifier, the `versionCode` and the certificate fingerprint |
+| **Android** | every push and PR | Fetches the NDK and `libvosk`, builds the APK with `dx`, signs it, then **verifies** the identifier, the version, the minimum Android release and the certificate fingerprint |
 | **Web** | every push and PR | Lints the whole workspace for `wasm32`, builds the page with `dx`, folds in the manifest, the icons and the service worker, then **verifies** that the page carries them |
 | **Mise en ligne** | push to `main`, tags | Publishes that page to GitHub Pages - which is the iPhone "install" |
 | **Release** | tag `vX.Y.Z` | Attaches the signed APK, and the page as a zip for self-hosting, to a GitHub Release |
 
-`versionName` comes from the tag (`v1.2.0` → `1.2.0`), or from the workspace version plus `-dev.<run>`; `versionCode` is the workflow run number, so it only ever increases.
+The version the package carries is the workspace version in `Cargo.toml`, since that is what `dx` writes
+into the Gradle file; a tag that disagrees with it stops the build rather than ship an APK announcing
+something else. The file name carries more: `Next-1.2.0.apk` for a tag, `Next-1.2.0-dev.<run>.apk`
+otherwise, which is how two builds of the same version are told apart. `versionCode` stays at `1` - see
+the table above.
 
 ### Fork checklist
 
@@ -510,6 +518,8 @@ There is a step-by-step version of all this, with the exact values to paste, in 
 - **Your services ride the existing pipeline.** Tests under `crates/*/tests` run on every push; no workflow change needed.
 - **Database guard rails - keep them.** The build fails if `database.rs` grows a `DROP TABLE` or a `DELETE FROM`, and a test fails if the schema version moves without a migration. Both exist so that an update never starts from an empty database.
 - **`libvosk` is fetched, not vendored.** The Android job takes it from the published AAR on Maven Central (`VOSK_ANDROID_VERSION`). Recognition itself never leaves the phone - only the build downloads anything. The web app links no such library: there, the browser recognizes.
+- **The APK is checked for what it contains, not only for what it says.** `libmain.so` is linked against libvosk (`readelf -d` shows `NEEDED libvosk.so`), so the package has to carry that library or the app dies before its first screen. `dx` copies into `jniLibs` every link argument that ends in `.so` - which is how it already ships `libc++_shared` - so the workflow hands it the file itself, `-C link-arg=…/libvosk.so`, and not just the `-L` directory. A step then looks inside the finished APK and refuses one missing either library, or carrying the wrong ABI. The first APK this pipeline ever signed had neither: x86_64 only, no libvosk. Green from end to end, and unable to install or to start.
+- **Gradle assembles the debug variant.** `dx` only reaches `assembleRelease` when the signing keys sit in `Dioxus.toml`, which would mean committing them; the workflow signs the package itself afterwards instead, with the key held in the repository secrets. The Rust is still compiled in release mode for a tag - but the package is marked debuggable, so anyone with `adb` on the phone can read inside the app. For a personal sideloaded build that is the same exposure as `allowBackup`; it is worth knowing before handing the APK to someone else.
 - **Foreground-service type.** A service of yours needing something other than `microphone` is a manifest change, not a CI one - but it is the first thing to check if a background run is refused on Android 14+.
 - **The WebAssembly lint is the guard rail for iOS.** `cargo clippy --target wasm32-unknown-unknown` runs on every push, so a dependency that only exists on a phone - SQLite, Tokio's threads, the file system - breaks the build at once instead of breaking Safari silently.
 - **A green web job is not a working web app.** It says the Rust compiles, the page is built and the manifest, the icons and the service worker are in it. Whether Safari behaves is a different question, and nothing here has yet been opened on a real iPhone.

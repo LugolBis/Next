@@ -8,8 +8,13 @@
 [application]
 name = "Next"
 # Used instead of the generated ones: the foreground service of type `microphone` has to be declared.
-android_manifest = "mobile/android/AndroidManifest.xml"
-android_main_activity = "mobile/android/MainActivity.kt"
+#
+# Ces deux chemins sont relatifs au Cargo.toml du paquet construit (crates/next-app/), pas à ce
+# fichier-ci : `dx` les résout avec `package_manifest_dir().join(...)`. Écrits comme s'ils partaient
+# de la racine, la construction Android s'arrête sur « Failed to locate custom AndroidManifest.xml »
+# — et uniquement là, puisque la version web n'y touche pas.
+android_manifest = "../../mobile/android/AndroidManifest.xml"
+android_main_activity = "../../mobile/android/MainActivity.kt"
 # Android 8: the oldest release the foreground service and the notification channels behave on.
 android_min_sdk_version = 26
 
@@ -27,6 +32,12 @@ audio = true
 
 [android]
 foreground_service_types = ["microphone"]
+# Deux clés différentes, deux rôles. `application.android_min_sdk_version` ne sert qu'à compiler le
+# code natif (c'est le niveau d'API passé au compilateur du NDK) ; c'est `min_sdk` que `dx` écrit dans
+# le build.gradle.kts, et donc ce que le paquet déclare. Sans elle, l'APK annonçait `minSdkVersion 24`
+# : installable sur Android 7, où le service d'avant-plan de type `microphone` et les canaux de
+# notification n'existent pas — l'application se serait installée pour planter à la première écoute.
+min_sdk = 26
 
 # The page `dx` builds. `base_path` is the path the site is served under: GitHub Pages puts a project
 # site at /<repository>/, so this has to match the repository's name — and has to be removed for a

@@ -4,10 +4,12 @@
   in Dioxus.toml). It is written by hand because of the foreground service: listening to the microphone
   with the screen off needs a service of type `microphone`, declared here and implemented in
   mobile/android/MainActivity.kt.
+
+  Ni versionCode ni versionName ne figurent ici : le plugin Android de Gradle ignore ceux du manifeste
+  et ne retient que ceux de son `defaultConfig`, que `dx` écrit dans le build.gradle.kts qu'il génère.
+  Les y laisser donnait deux chiffres qui se contredisaient, dont un seul comptait.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    android:versionCode="1"
-    android:versionName="1.0.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The listener's offline language packs are downloaded once, then everything runs on the device. -->
