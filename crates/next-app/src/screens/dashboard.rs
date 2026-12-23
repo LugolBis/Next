@@ -89,8 +89,8 @@ fn WidgetCard(widget: WidgetResult) -> Element {
     rsx! {
         div { class: "card column",
             div { class: "title", "{widget.title}" }
-            for metric in widget.metrics.clone() {
-                div { key: "{metric.label}", class: "row between",
+            for (index , metric) in widget.metrics.clone().into_iter().enumerate() {
+                div { key: "{index}", class: "row between",
                     span { class: "muted", "{metric.label}" }
                     span { style: "font-weight: 700;", "{metric.value}" }
                 }

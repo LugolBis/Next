@@ -5,8 +5,16 @@
 //! the user's runs are data they can never get back. [`NextDatabase::open`] refuses to touch a file
 //! it cannot migrate instead of destroying it, and the test `rejects_a_future_schema` keeps that
 //! guarantee honest.
+//!
+//! One file is *not* a Next database it cannot migrate: one another program wrote. A phone that has
+//! run the Kotlin version of Next keeps that version's data — Android preserves an app's own
+//! directory across an update, and the app-specific external directory often survives an uninstall —
+//! and Kotlin's Room used this very path. Refusing such a file left the app unable to start at all.
+//! [`keep_foreign_file_aside`] moves it next to itself under `*.legacy` and starts a fresh database:
+//! nothing is deleted, and the app opens. Only a file that really looks like Next's own, from a
+//! build newer than this one, still stops the app — there, refusing is what protects the runs.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use next_core::service::{NextError, NextResult};
@@ -60,6 +68,14 @@ impl NextDatabase {
                 .map_err(|error| storage_error(format!("Impossible de créer {} : {error}", parent.display())))?;
         }
         let connection = Connection::open(path).map_err(|error| storage_error(error.to_string()))?;
+        if is_foreign(&connection).unwrap_or(false) {
+            // Another program's file. Closing it first matters: the rename below must not leave an
+            // open handle pointing at the quarantined copy.
+            drop(connection);
+            keep_foreign_file_aside(path)?;
+            let fresh = Connection::open(path).map_err(|error| storage_error(error.to_string()))?;
+            return Self::prepare(fresh);
+        }
         Self::prepare(connection)
     }
 
@@ -86,6 +102,77 @@ impl NextDatabase {
         let mut guard = self.connection.lock().await;
         work(&mut guard).map_err(|error| storage_error(error.to_string()))
     }
+}
+
+/// The columns every version of Next's own `runs` table has. A later version may add more; it never
+/// drops these, so they are what tells Next's file from somebody else's.
+const RUNS_COLUMNS: [&str; 3] = ["id_activity", "timestamp", "variables_json"];
+
+/// True when this file was written by another program rather than by Next.
+///
+/// Conservative on purpose: a file with no table at all is a database Next has just created, or one
+/// of its own left empty, so it is *not* foreign and the version check below still applies to it.
+/// Only a file that holds tables, and whose tables are not Next's, is moved aside.
+fn is_foreign(connection: &Connection) -> rusqlite::Result<bool> {
+    let mut statement =
+        connection.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")?;
+    let tables: Vec<String> = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<_>>()?;
+
+    if tables.is_empty() {
+        return Ok(false);
+    }
+    // Room, the Kotlin version's ORM, keeps its own bookkeeping table.
+    if tables.iter().any(|name| name == "room_master_table") {
+        return Ok(true);
+    }
+    if !tables.iter().any(|name| name == "runs") {
+        return Ok(true);
+    }
+    let mut columns = connection.prepare("SELECT name FROM pragma_table_info('runs')")?;
+    let present: Vec<String> = columns
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(!RUNS_COLUMNS
+        .iter()
+        .all(|wanted| present.iter().any(|name| name == wanted)))
+}
+
+/// Moves a database Next did not write next to itself, under `*.legacy`, so the user keeps it and the
+/// app can open a fresh one. The write-ahead log travels with it: a stale `-wal` left beside a new
+/// file would be read as part of it.
+fn keep_foreign_file_aside(path: &Path) -> NextResult<()> {
+    let mut aside = path.as_os_str().to_os_string();
+    aside.push(".legacy");
+    let mut aside = PathBuf::from(aside);
+    // Never overwrite an earlier rescue: this should not happen twice, but losing it if it does
+    // would defeat the point of keeping it.
+    let mut attempt = 2;
+    while aside.exists() {
+        let mut next = path.as_os_str().to_os_string();
+        next.push(format!(".legacy.{attempt}"));
+        aside = PathBuf::from(next);
+        attempt += 1;
+    }
+    log::warn!(
+        "{} was not written by Next; keeping it as {} and starting a new database.",
+        path.display(),
+        aside.display()
+    );
+    std::fs::rename(path, &aside)
+        .map_err(|error| storage_error(format!("Impossible de mettre l'ancienne base de côté : {error}")))?;
+    for suffix in ["-wal", "-shm"] {
+        let mut companion = path.as_os_str().to_os_string();
+        companion.push(suffix);
+        let companion = PathBuf::from(companion);
+        if companion.exists() {
+            let mut target = aside.as_os_str().to_os_string();
+            target.push(suffix);
+            let _ = std::fs::rename(&companion, PathBuf::from(target));
+        }
+    }
+    Ok(())
 }
 
 /// Brings the schema up to [`DATABASE_VERSION`], one explicit step at a time.

@@ -182,8 +182,8 @@ pub fn DashboardEditorScreen(dashboard_id: Option<String>) -> Element {
                     }
                 }
                 if show_issues() {
-                    for issue in issues() {
-                        div { key: "{issue}", class: "error", "{issue}" }
+                    for (index , issue) in issues().into_iter().enumerate() {
+                        div { key: "{index}", class: "error", "{issue}" }
                     }
                 }
             }
@@ -303,9 +303,9 @@ fn VariableField(label: String, value: String, suggestions: Vec<String>, on_valu
         }
         if !suggestions.is_empty() {
             div { class: "chips",
-                for name in suggestions {
+                for (index , name) in suggestions.into_iter().enumerate() {
                     button {
-                        key: "{name}",
+                        key: "{index}",
                         class: "chip",
                         onclick: {
                             let name = name.clone();

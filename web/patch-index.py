@@ -29,7 +29,10 @@ HEAD = """    <!-- next:pwa -->
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Next" />
     <link rel="apple-touch-icon" href="icons/next-180.png" />
-    <link rel="icon" href="icons/next-192.png" />
+    <!-- Le logo du design, net à toutes les tailles et accordé au thème du navigateur. Le PNG reste
+         déclaré derrière lui : un navigateur qui ignore les favicons SVG prend celui-là. -->
+    <link rel="icon" href="icons/next.svg" type="image/svg+xml" />
+    <link rel="icon" href="icons/next-192.png" sizes="192x192" type="image/png" />
 """
 
 VIEWPORT = (
