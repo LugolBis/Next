@@ -1,14 +1,15 @@
-# How `dx` builds Next for Android and for iOS.
+# How `dx` builds Next: an Android application, and a web page for everything else — iOS included,
+# where Next is used in Safari rather than installed from an app store.
 #
-# The two platform shells live in mobile/: the Android manifest and its single Kotlin file (the
-# foreground service), and the iOS plist keys. Everything else is Rust.
+# The Android shell lives in mobile/android/: the manifest and its single Kotlin file (the foreground
+# service). The web shell lives in web/: the manifest, the icons and the service worker, which the
+# pipeline folds into the page `dx` builds. Everything else is Rust.
 
 [application]
 name = "Next"
 # Used instead of the generated ones: the foreground service of type `microphone` has to be declared.
 android_manifest = "mobile/android/AndroidManifest.xml"
 android_main_activity = "mobile/android/MainActivity.kt"
-ios_info_plist = "mobile/ios/Info.plist"
 # Android 8: the oldest release the foreground service and the notification channels behave on.
 android_min_sdk_version = 26
 
@@ -19,13 +20,17 @@ identifier = "com.next.app"
 [permissions.microphone]
 description = "Next écoute le micro pour repérer le mot-clé du service Listener. La reconnaissance se fait entièrement sur l'appareil."
 
-# Keeps the run alive with the screen off: a foreground service on Android, the audio mode on iOS.
+# Keeps the run alive with the screen off. On Android that is a foreground service; a browser has no
+# such thing, and the web build holds the screen awake instead (see the README, § iOS).
 [background]
 audio = true
 
 [android]
 foreground_service_types = ["microphone"]
 
-[ios]
-deployment_target = "15.0"
-background_modes = ["audio"]
+# The page `dx` builds. `base_path` is the path the site is served under: GitHub Pages puts a project
+# site at /<repository>/, so this has to match the repository's name — and has to be removed for a
+# custom domain or a user site, which are served at the root. SETUP.md says where to change it.
+[web.app]
+title = "Next"
+base_path = "Next"

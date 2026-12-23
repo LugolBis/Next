@@ -56,6 +56,13 @@ impl JsonDashboardRepository {
             store: Arc::new(JsonListStore::new(file, Vec::new(), id_of, decode, encode)),
         }
     }
+
+    /// The same, on anything else that holds text: the browser's own storage, in the web build.
+    pub fn with_blob(blob: Box<dyn crate::json_store::Blob>) -> Self {
+        Self {
+            store: Arc::new(JsonListStore::with_blob(blob, Vec::new(), id_of, decode, encode)),
+        }
+    }
 }
 
 fn id_of(dashboard: &Dashboard) -> String {

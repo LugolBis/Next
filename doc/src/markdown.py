@@ -33,7 +33,7 @@ _NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 _DESCRIPTION_HEAD = (
     "Génère et valide des étapes JSON (id, serviceId, params, outputVariable, slots) "
-    "pour les activities de l'application Next (Android et iOS), à partir du catalogue de "
+    "pour les activities de l'application Next (Android et navigateur), à partir du catalogue de "
     "services Next. À utiliser dès que l'utilisateur veut créer, modifier, compléter "
     "ou vérifier une activity, une étape ou un enchaînement d'étapes Next, même "
     "s'il ne nomme aucun service."

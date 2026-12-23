@@ -6,7 +6,8 @@ use async_trait::async_trait;
 use next_core::service::{NextError, NextResult};
 
 /// Reads text aloud. The platform implementation uses `TextToSpeech` on Android and
-/// `AVSpeechSynthesizer` on iOS, both through the open-source `tts` crate; a future offline engine
+/// `AVSpeechSynthesizer` on a Mac, both through the open-source `tts` crate (the web build uses the
+/// browser's own voices instead, in `next-web`); a future offline engine
 /// (Piper and a downloadable voice, say) only has to implement this trait.
 #[async_trait]
 pub trait SpeechSynthesizer: Send + Sync {
@@ -110,7 +111,7 @@ mod platform_tts {
             })?;
 
             // Engines without utterance callbacks never resolve the channel; the timeout is the floor.
-            let _ = tokio::time::timeout(UTTERANCE_TIMEOUT, done_rx).await;
+            let _ = next_core::time::timeout(UTTERANCE_TIMEOUT, done_rx).await;
             Ok(())
         }
 

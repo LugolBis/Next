@@ -155,7 +155,7 @@ pub fn ActivityEditorScreen(activity_id: Option<String>) -> Element {
                                     move |_| {
                                         let state = state.clone();
                                         spawn(async move {
-                                            import_files.set(Some(json_files(&state).await));
+                                            import_files.set(Some(crate::exchange::offered(&state).await));
                                         });
                                     }
                                 },
@@ -350,8 +350,7 @@ pub fn ActivityEditorScreen(activity_id: Option<String>) -> Element {
                             import_files.set(None);
                             let state = state.clone();
                             spawn(async move {
-                                let file = state.paths().root().join(&name);
-                                match tokio::fs::read_to_string(&file).await {
+                                match crate::exchange::load(&state, &name).await {
                                     Err(error) => {
                                         message.set(Some(format!("Impossible de lire le fichier sélectionné. ({error})")));
                                     }
@@ -523,7 +522,7 @@ fn move_step_to(
 fn highlight(mut moved: Signal<Option<String>>, id: &str) {
     moved.set(Some(id.to_string()));
     spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(HIGHLIGHT_MS)).await;
+        next_core::time::sleep(std::time::Duration::from_millis(HIGHLIGHT_MS)).await;
         moved.set(None);
     });
 }
@@ -630,21 +629,6 @@ fn set_status(mut prompt: Signal<Option<DownloadPrompt>>, key: &str, status: Dow
     });
 }
 
-/// The `.json` files of the data directory, offered as activities to import.
-async fn json_files(state: &AppState) -> Vec<String> {
-    let mut names = Vec::new();
-    if let Ok(mut entries) = tokio::fs::read_dir(state.paths().root()).await {
-        while let Ok(Some(entry)) = entries.next_entry().await {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.ends_with(".json") && name != "activities.json" && name != "dashboards.json" {
-                names.push(name);
-            }
-        }
-    }
-    names.sort();
-    names
-}
-
 #[component]
 fn ImportDialog(files: Vec<String>, on_pick: EventHandler<String>, on_cancel: EventHandler<()>) -> Element {
     let state = use_context::<AppState>();
@@ -658,9 +642,9 @@ fn ImportDialog(files: Vec<String>, on_pick: EventHandler<String>, on_cancel: Ev
             },
             if files.is_empty() {
                 p { class: "muted",
-                    "Aucun fichier .json trouvé dans le dossier de données de Next. Copiez-y l'activity à importer, puis réessayez."
+                    "Aucun fichier .json à importer. Placez-le là où Next range ses exports, puis réessayez."
                 }
-                p { class: "muted", "Dossier : {state.paths().root().display()}" }
+                p { class: "muted", "Emplacement : {crate::exchange::destination(&state)}" }
             }
             for name in files {
                 button {

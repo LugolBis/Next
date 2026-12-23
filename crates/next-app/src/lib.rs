@@ -1,9 +1,11 @@
-//! Next's interface, written once in Dioxus and rendered by the WebView of Android and of iOS.
+//! Next's interface, written once in Dioxus: rendered by Android's WebView in the phone app, and by
+//! the browser itself in the web build that serves iOS.
 //!
 //! Identifiers and comments here are in English, like the rest of the codebase; **every string the
 //! user reads is in French**, exactly as in the version this one replaces.
 
 pub mod components;
+pub mod exchange;
 pub mod hooks;
 pub mod nav;
 pub mod screens;
@@ -19,16 +21,25 @@ const STYLE: &str = include_str!("../assets/next.css");
 
 /// Builds the application and hands it to the platform's renderer.
 ///
-/// The Tokio runtime is entered before the interface starts and stays entered for its whole life: the
-/// engine, the downloads and SQLite all run on it, off the thread that draws.
+/// On a phone or a computer the Tokio runtime is entered before the interface starts and stays entered
+/// for its whole life: the engine, the downloads and SQLite all run on it, off the thread that draws.
+/// A browser has no threads to hand out and no runtime to build: the page's own task queue runs
+/// everything, and `next_core::task` and `next_core::time` are what the engine waits on there.
 pub fn run() {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-        .expect("runtime Tokio");
-    let _guard = runtime.enter();
-    dioxus::launch(Root);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("runtime Tokio");
+        let _guard = runtime.enter();
+        dioxus::launch(Root);
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        dioxus::launch(Root);
+    }
 }
 
 /// The root: loads the state once, then shows the current screen.

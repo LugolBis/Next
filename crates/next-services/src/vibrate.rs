@@ -80,7 +80,7 @@ impl NextService for VibrateService {
         // Keeps the future alive so cancelling (Stop) cuts the vibration short; the guard stops the
         // motor whichever way this returns.
         let _guard = CancelGuard(Arc::clone(&self.vibrator));
-        tokio::time::sleep(duration).await;
+        next_core::time::sleep(duration).await;
         Ok(ServiceOutput::value(self.clock.millis().to_string()))
     }
 

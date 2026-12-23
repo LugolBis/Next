@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use next_core::service::{NextError, NextResult};
 use next_core::time::Clock;
 use next_platform::audio::{AudioCapture, AudioFormat};
@@ -18,6 +19,27 @@ use crate::recognizer::SpeechRecognizer;
 pub struct Detection {
     pub phrase: String,
     pub at: chrono::DateTime<chrono::Utc>,
+}
+
+/// What the `listener` service needs in order to hear a keyword, whoever provides it: the offline
+/// engine fed by the microphone on a phone ([`KeywordSpotter`]), or the browser's own recognizer in a
+/// web build. The service never knows which it is talking to.
+#[async_trait]
+pub trait KeywordListener: Send + Sync {
+    /// True when this build and this device can record at all.
+    fn has_microphone(&self) -> bool;
+
+    /// True when a recognition engine is available at all.
+    fn has_engine(&self) -> bool;
+
+    /// The engine's name, for error messages and the About screen.
+    fn engine_name(&self) -> &'static str;
+
+    /// True when `language` can be listened to right now.
+    fn is_ready(&self, language: &str) -> bool;
+
+    /// Listens until `keyword` is heard, and returns when it was. Dropping the future stops listening.
+    async fn listen(&self, keyword: &str, language: &str) -> NextResult<Detection>;
 }
 
 /// Listens to the microphone until it hears a keyword.
@@ -108,4 +130,27 @@ pub fn keyword_matcher(keyword: &str) -> NextResult<Regex> {
     }
     Regex::new(&format!(r"\b{}\b", regex::escape(&trimmed.to_lowercase())))
         .map_err(|e| NextError::invalid_parameter("keyword", format!("mot-clé illisible : {e}")))
+}
+
+#[async_trait]
+impl KeywordListener for KeywordSpotter {
+    fn has_microphone(&self) -> bool {
+        KeywordSpotter::has_microphone(self)
+    }
+
+    fn has_engine(&self) -> bool {
+        KeywordSpotter::has_engine(self)
+    }
+
+    fn engine_name(&self) -> &'static str {
+        KeywordSpotter::engine_name(self)
+    }
+
+    fn is_ready(&self, language: &str) -> bool {
+        KeywordSpotter::is_ready(self, language)
+    }
+
+    async fn listen(&self, keyword: &str, language: &str) -> NextResult<Detection> {
+        KeywordSpotter::listen(self, keyword, language).await
+    }
 }

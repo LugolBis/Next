@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 ///
 /// On Android the root is the app-specific external files directory when it is mounted
 /// (`/storage/emulated/0/Android/data/com.next.app/files`), otherwise the internal files directory. On
-/// iOS it is the app's `Library/Application Support`. Guarantees:
+/// a computer it is the usual data directory. The web build has no root at all: the browser holds the
+/// data, and [`AppPaths::named`] only gives the screens something to show. Guarantees:
 ///  - updating the app in place keeps the data;
 ///  - uninstalling, or clearing the app's data, loses it, which is why there is a JSON export/import.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +27,15 @@ impl AppPaths {
             root,
             uses_external_storage: false,
         })
+    }
+
+    /// Paths that name a root without touching a file system, for the web build: there the data lives
+    /// in the browser's own storage, and these paths are only ever shown, never opened.
+    pub fn named(root: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            uses_external_storage: false,
+        }
     }
 
     /// Marks the root as living on app-specific external storage (Android), which the UI reports.
@@ -78,8 +88,8 @@ impl AppPaths {
     /// The default root for this platform, when the host has not named one.
     ///
     /// The root is the one the app has always used, so installing a new version over an older one
-    /// finds the same files: the data belongs to the package, and Android and iOS both keep an
-    /// application's own directory across an update.
+    /// finds the same files: the data belongs to the package, and Android keeps an application's own
+    /// directory across an update.
     pub fn platform_default() -> std::io::Result<Self> {
         #[cfg(target_os = "android")]
         {
@@ -92,14 +102,6 @@ impl AppPaths {
                     paths.take_over_from(&internal);
                 }
                 return Ok(paths);
-            }
-        }
-        #[cfg(target_os = "ios")]
-        {
-            // The sandbox's `Library/Application Support`: kept across updates, excluded from the
-            // photo-style backups, and the place iOS expects an app's own data to live.
-            if let Some(home) = std::env::var_os("HOME") {
-                return Self::rooted(PathBuf::from(home).join("Library/Application Support/Next"));
             }
         }
         let base = std::env::var_os("XDG_DATA_HOME")

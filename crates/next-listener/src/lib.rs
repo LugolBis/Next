@@ -16,6 +16,6 @@ pub mod recognizer;
 #[cfg(feature = "vosk")]
 pub mod vosk_engine;
 
-pub use keyword::{Detection, KeywordSpotter};
-pub use models::{InstalledModel, LanguagePack, ModelCatalog, ModelStore, PackStatus};
+pub use keyword::{Detection, KeywordListener, KeywordSpotter};
+pub use models::{InstalledModel, LanguagePack, ModelCatalog, ModelStore, PackLibrary, PackStatus};
 pub use recognizer::{Recognizer, RecognizerFactory, SpeechRecognizer, Transcript, UnavailableRecognizer};

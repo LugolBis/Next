@@ -222,3 +222,101 @@ async fn a_corrupt_dashboards_file_is_set_aside() {
     assert!(JsonDashboardRepository::new(&file).dashboards().await.is_empty());
     assert!(dir.path().join("dashboards.json.corrupt").exists());
 }
+
+/// The web build keeps the same JSON somewhere that is not a file. What follows is that indirection,
+/// exercised with a blob held in memory: everything the stores do above it has to behave the same.
+mod blobs {
+    use std::sync::Mutex;
+
+    use next_core::model::Activity;
+    use next_storage::json_store::Blob;
+    use next_storage::{ActivityRepository, JsonActivityRepository};
+
+    #[derive(Default)]
+    struct MemoryBlob {
+        text: Mutex<Option<String>>,
+        corrupt: Mutex<Option<String>>,
+    }
+
+    impl Blob for MemoryBlob {
+        fn read(&self) -> Option<String> {
+            self.text.lock().expect("text").clone()
+        }
+
+        fn write(&self, text: &str) -> Result<(), String> {
+            *self.text.lock().expect("text") = Some(text.to_string());
+            Ok(())
+        }
+
+        fn keep_corrupt(&self) {
+            *self.corrupt.lock().expect("corrupt") = self.text.lock().expect("text").clone();
+        }
+
+        fn name(&self) -> String {
+            "memory".into()
+        }
+    }
+
+    fn activity(id: &str, name: &str) -> Activity {
+        Activity {
+            id: id.to_string(),
+            ..Activity::named(name)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_store_on_a_blob_reads_back_what_it_wrote() {
+        let blob = std::sync::Arc::new(MemoryBlob::default());
+        let repository = JsonActivityRepository::with_blob(Box::new(SharedBlob(blob.clone())), Vec::new());
+        repository.save(activity("a1", "Réveil")).await.expect("save");
+
+        assert_eq!(repository.activities().await.len(), 1);
+        let written = blob.text.lock().expect("text").clone().expect("something written");
+        assert!(written.contains("Réveil"), "the blob holds the JSON: {written}");
+
+        // A second store on the same blob sees it, which is what re-opening the page does.
+        let reopened = JsonActivityRepository::with_blob(Box::new(SharedBlob(blob.clone())), Vec::new());
+        assert_eq!(reopened.get("a1").await.expect("kept").name, "Réveil");
+    }
+
+    #[tokio::test]
+    async fn an_empty_blob_offers_the_samples_and_a_broken_one_does_not() {
+        let fresh =
+            JsonActivityRepository::with_blob(Box::new(MemoryBlob::default()), vec![activity("demo", "Démonstration")]);
+        assert_eq!(fresh.activities().await.len(), 1, "a first visit gets the samples");
+
+        let broken = std::sync::Arc::new(MemoryBlob::default());
+        broken.write("{ pas du JSON").expect("write");
+        let repository =
+            JsonActivityRepository::with_blob(Box::new(SharedBlob(broken.clone())), vec![activity("demo", "D")]);
+        assert!(
+            repository.activities().await.is_empty(),
+            "unreadable contents are not replaced by the samples"
+        );
+        assert!(
+            broken.corrupt.lock().expect("corrupt").is_some(),
+            "and they are kept aside, as a corrupt file would be"
+        );
+    }
+
+    /// Lets a test keep a handle on the blob the store owns.
+    struct SharedBlob(std::sync::Arc<MemoryBlob>);
+
+    impl Blob for SharedBlob {
+        fn read(&self) -> Option<String> {
+            self.0.read()
+        }
+
+        fn write(&self, text: &str) -> Result<(), String> {
+            self.0.write(text)
+        }
+
+        fn keep_corrupt(&self) {
+            self.0.keep_corrupt()
+        }
+
+        fn name(&self) -> String {
+            self.0.name()
+        }
+    }
+}

@@ -29,7 +29,7 @@ pub fn Home(section: Section, children: Element) -> Element {
             let state = state.clone();
             spawn(async move {
                 let today = chrono::Utc::now().format("%Y-%m-%d");
-                let file = state.paths().root().join(format!("next-backup-{today}.json"));
+                let name = format!("next-backup-{today}.json");
                 let text = match state.backup().export().await {
                     Ok(text) => text,
                     Err(error) => {
@@ -37,8 +37,8 @@ pub fn Home(section: Section, children: Element) -> Element {
                         return;
                     }
                 };
-                match tokio::fs::write(&file, text).await {
-                    Ok(()) => message.set(Some(format!("Sauvegarde exportée : {}", file.display()))),
+                match crate::exchange::save(&state, &name, text).await {
+                    Ok(where_it_went) => message.set(Some(format!("Sauvegarde exportée : {where_it_went}"))),
                     Err(error) => message.set(Some(format!("Échec de l'export : {error}"))),
                 }
             });
@@ -50,7 +50,7 @@ pub fn Home(section: Section, children: Element) -> Element {
         move |_| {
             let state = state.clone();
             spawn(async move {
-                backup.set(Backup::Choosing(backup_files(&state).await));
+                backup.set(Backup::Choosing(crate::exchange::offered(&state).await));
             });
         }
     };
@@ -61,8 +61,7 @@ pub fn Home(section: Section, children: Element) -> Element {
             let state = state.clone();
             backup.set(Backup::Idle);
             spawn(async move {
-                let file = state.paths().root().join(&name);
-                let text = match tokio::fs::read_to_string(&file).await {
+                let text = match crate::exchange::load(&state, &name).await {
                     Ok(text) => text,
                     Err(error) => {
                         message.set(Some(format!("Échec de l'import : {error}")));
@@ -132,22 +131,4 @@ pub fn Home(section: Section, children: Element) -> Element {
             None => rsx! {},
         }
     }
-}
-
-/// The `.json` files sitting in the data directory, newest name first.
-async fn backup_files(state: &AppState) -> Vec<String> {
-    let root = state.paths().root().to_path_buf();
-    let mut names = Vec::new();
-    if let Ok(mut entries) = tokio::fs::read_dir(&root).await {
-        while let Ok(Some(entry)) = entries.next_entry().await {
-            let name = entry.file_name().to_string_lossy().to_string();
-            // The app's own files are not backups: offering them would restore what is already there.
-            if name.ends_with(".json") && name != "activities.json" && name != "dashboards.json" {
-                names.push(name);
-            }
-        }
-    }
-    names.sort();
-    names.reverse();
-    names
 }

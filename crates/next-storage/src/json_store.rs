@@ -1,9 +1,76 @@
-//! The generic "a list of objects in a JSON file" store, shared by activities and dashboards.
+//! The generic "a list of objects in a JSON document" store, shared by activities and dashboards.
+//!
+//! The document itself is a [`Blob`]: a file on a phone or a computer, an entry of the browser's own
+//! storage in the web build. Everything above it — the cache, the merge, the atomic write, the
+//! `.corrupt` rescue copy and the change notifications — is the same code either way.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio::sync::{watch, Mutex};
+
+/// Where a store keeps its text.
+pub trait Blob: Send + Sync {
+    /// The text, or `None` when nothing has been written yet.
+    fn read(&self) -> Option<String>;
+
+    /// Replaces the whole text. It must be all-or-nothing: a reader never sees half of each.
+    fn write(&self, text: &str) -> Result<(), String>;
+
+    /// Keeps unreadable contents aside, so the user can still rescue them by hand.
+    fn keep_corrupt(&self);
+
+    /// What this document is called in a log line.
+    fn name(&self) -> String;
+}
+
+/// A JSON file on disk, written atomically.
+pub struct FileBlob {
+    file: PathBuf,
+}
+
+impl FileBlob {
+    pub fn new(file: impl Into<PathBuf>) -> Self {
+        Self { file: file.into() }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.file
+    }
+}
+
+impl Blob for FileBlob {
+    fn read(&self) -> Option<String> {
+        if !self.file.exists() {
+            return None;
+        }
+        match std::fs::read_to_string(&self.file) {
+            Ok(text) => Some(text),
+            Err(error) => {
+                log::warn!("{} is unreadable: {error}", self.file.display());
+                // Unreadable is not the same as absent: answering "empty" here would let a later write
+                // replace a file that may still be fine.
+                Some(String::new())
+            }
+        }
+    }
+
+    fn write(&self, text: &str) -> Result<(), String> {
+        write_atomically(&self.file, text)
+    }
+
+    fn keep_corrupt(&self) {
+        // Keep the file: the user may still rescue it by hand. The copy keeps the whole name
+        // (`activities.json.corrupt`), so it is obvious which file it came from.
+        let mut corrupt = self.file.clone().into_os_string();
+        corrupt.push(".corrupt");
+        let _ = std::fs::copy(&self.file, PathBuf::from(corrupt));
+    }
+
+    fn name(&self) -> String {
+        self.file.display().to_string()
+    }
+}
 
 /// A generic store:
 ///
@@ -14,7 +81,7 @@ use tokio::sync::{watch, Mutex};
 ///
 /// `decode` reads the file's contents and must fail on anything invalid or too new.
 pub struct JsonListStore<T> {
-    file: PathBuf,
+    blob: Box<dyn Blob>,
     seed: Vec<T>,
     id_of: fn(&T) -> String,
     decode: fn(&str) -> Result<Vec<T>, String>,
@@ -25,6 +92,7 @@ pub struct JsonListStore<T> {
 }
 
 impl<T: Clone + Send + Sync + 'static> JsonListStore<T> {
+    /// A store backed by a JSON file.
     pub fn new(
         file: impl Into<PathBuf>,
         seed: Vec<T>,
@@ -32,9 +100,20 @@ impl<T: Clone + Send + Sync + 'static> JsonListStore<T> {
         decode: fn(&str) -> Result<Vec<T>, String>,
         encode: fn(&[T]) -> Result<String, String>,
     ) -> Self {
+        Self::with_blob(Box::new(FileBlob::new(file)), seed, id_of, decode, encode)
+    }
+
+    /// A store backed by anything else that holds text, the browser's storage included.
+    pub fn with_blob(
+        blob: Box<dyn Blob>,
+        seed: Vec<T>,
+        id_of: fn(&T) -> String,
+        decode: fn(&str) -> Result<Vec<T>, String>,
+        encode: fn(&[T]) -> Result<String, String>,
+    ) -> Self {
         let (changes, _) = watch::channel(0);
         Self {
-            file: file.into(),
+            blob,
             seed,
             id_of,
             decode,
@@ -42,10 +121,6 @@ impl<T: Clone + Send + Sync + 'static> JsonListStore<T> {
             cache: Mutex::new(None),
             changes,
         }
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.file
     }
 
     /// A receiver that ticks every time the list changes.
@@ -108,7 +183,7 @@ impl<T: Clone + Send + Sync + 'static> JsonListStore<T> {
         let mut cache = self.cache.lock().await;
         let updated = transform(self.load_locked(&mut cache));
         let text = (self.encode)(&updated)?;
-        write_atomically(&self.file, &text)?;
+        self.blob.write(&text)?;
         *cache = Some(updated);
         // A failed send only means nobody is listening.
         self.changes.send_modify(|tick| *tick = tick.wrapping_add(1));
@@ -124,25 +199,18 @@ impl<T: Clone + Send + Sync + 'static> JsonListStore<T> {
     }
 
     fn read_from_disk(&self) -> Vec<T> {
-        if !self.file.exists() {
+        let Some(text) = self.blob.read() else {
+            // Nothing written yet: this is a first launch, so the demos show up.
             return self.seed.clone();
-        }
-        let text = match std::fs::read_to_string(&self.file) {
-            Ok(text) => text,
-            Err(e) => {
-                log::warn!("{} is unreadable: {e}", self.file.display());
-                return Vec::new();
-            }
         };
+        if text.is_empty() {
+            return Vec::new();
+        }
         match (self.decode)(&text) {
             Ok(items) => items,
-            Err(e) => {
-                log::warn!("{} is invalid: {e}", self.file.display());
-                // Keep the file: the user may still rescue it by hand. The copy keeps the whole name
-                // (`activities.json.corrupt`), so it is obvious which file it came from.
-                let mut corrupt = self.file.clone().into_os_string();
-                corrupt.push(".corrupt");
-                let _ = std::fs::copy(&self.file, PathBuf::from(corrupt));
+            Err(error) => {
+                log::warn!("{} is invalid: {error}", self.blob.name());
+                self.blob.keep_corrupt();
                 Vec::new()
             }
         }

@@ -159,7 +159,7 @@ impl NextService for RetryService {
                         if attempt >= times {
                             break Err(error);
                         }
-                        tokio::time::sleep(pause).await;
+                        next_core::time::sleep(pause).await;
                     }
                 }
             }

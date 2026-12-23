@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 
 /// One persisted run: an activity execution and the variables `bi` recorded for it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Serialisable because the web build keeps the runs as JSON in the browser's storage, where a device
+/// would keep them in SQLite.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Run {
     pub activity_id: String,
     /// When the run started, epoch millis UTC (the primary key, with `activity_id`).

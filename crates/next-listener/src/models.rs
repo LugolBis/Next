@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use next_core::service::{NextError, NextResult, ProgressReporter};
 use next_platform::download::{Downloader, OnProgress};
 use serde::{Deserialize, Serialize};
@@ -115,6 +116,21 @@ impl ModelCatalog {
     pub fn languages(&self) -> Vec<&str> {
         self.packs.iter().map(|pack| pack.language.as_str()).collect()
     }
+}
+
+/// Where the `listener` service asks whether a language can be listened to, and has its pack
+/// installed. A phone answers from the packs on disk ([`ModelStore`]); a web build answers from what
+/// the browser's own recognizer supports, with nothing to install.
+#[async_trait]
+pub trait PackLibrary: Send + Sync {
+    /// What this language's pack is: installed, downloadable, unsupported, or an unreadable tag.
+    fn status(&self, language: &str) -> PackStatus;
+
+    /// Every language that can be listened to, for the editor's error messages.
+    fn languages(&self) -> Vec<String>;
+
+    /// Installs `pack`, reporting progress from 0 to 100.
+    async fn install(&self, pack: &LanguagePack, on_progress: ProgressReporter) -> NextResult<PathBuf>;
 }
 
 /// Installs and finds the language packs under the app's data directory.
@@ -329,4 +345,19 @@ pub fn same_language(listed: &str, wanted: &str) -> bool {
     let wanted_lang = wanted.split('-').next().unwrap_or_default();
     let wanted_region = wanted.split('-').nth(1);
     listed_lang == wanted_lang && wanted_region.is_none_or(|region| listed.split('-').nth(1) == Some(region))
+}
+
+#[async_trait]
+impl PackLibrary for ModelStore {
+    fn status(&self, language: &str) -> PackStatus {
+        ModelStore::status(self, language)
+    }
+
+    fn languages(&self) -> Vec<String> {
+        self.catalog().languages().into_iter().map(str::to_owned).collect()
+    }
+
+    async fn install(&self, pack: &LanguagePack, on_progress: ProgressReporter) -> NextResult<PathBuf> {
+        ModelStore::install(self, pack, on_progress).await
+    }
 }

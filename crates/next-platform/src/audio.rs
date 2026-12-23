@@ -91,7 +91,8 @@ pub fn default_capture() -> Arc<dyn AudioCapture> {
 
 #[cfg(feature = "audio")]
 mod cpal_capture {
-    //! Microphone capture through `cpal`, which speaks AAudio/Oboe on Android and CoreAudio on iOS.
+    //! Microphone capture through `cpal`, which speaks AAudio/Oboe on Android and the usual APIs
+    //! elsewhere. The web build never opens a capture of its own: the browser's recognizer opens one.
 
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use cpal::{SampleFormat, StreamConfig};

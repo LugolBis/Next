@@ -34,7 +34,7 @@ impl NextService for WaitService {
             return Err(NextError::invalid_parameter("seconds", "doit être positif ou nul"));
         }
         // `sleep` is cancel-safe: dropping the future is what makes "Arrêter" work.
-        tokio::time::sleep(Duration::from_millis((seconds * 1_000.0) as u64)).await;
+        next_core::time::sleep(Duration::from_millis((seconds * 1_000.0) as u64)).await;
         Ok(ServiceOutput::empty())
     }
 }

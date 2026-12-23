@@ -1,15 +1,18 @@
 //! Fixtures the tests of this crate and of `next-services` share.
 //!
-//! Behind the `test-util` feature, so nothing here ships in the application.
+//! Behind the `test-util` feature, so nothing here ships in the application. The in-memory BI
+//! repository the tests use moved to [`crate::bi::InMemoryBiRepository`], which the web build needs
+//! too; it is re-exported here so the tests keep finding it where they always did.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
-use crate::bi::{BiRepository, DeltaSpec, Run, RunFilters, RunSummary, Stats, StatsCalculator};
 use crate::model::ServiceCall;
 use crate::service::{ExecutionContext, NextResult, NextService, ParamSpec, ServiceOutput, ServiceParams, SlotSpec};
+
+pub use crate::bi::InMemoryBiRepository;
 
 /// What a [`ScriptedService`] runs instead of its canned answer.
 type ScriptedAction = dyn Fn(&ExecutionContext<'_>, &ServiceParams) -> NextResult<Option<String>> + Send + Sync;
@@ -253,116 +256,4 @@ pub fn match_step(subject: Option<&str>, cases: Vec<ServiceCall>, default: Vec<S
         call = call.with_slot("default", default);
     }
     call
-}
-
-/// The BI in memory, with the same merge and filter rules as the SQLite one: for the tests that want
-/// no database.
-#[derive(Default)]
-pub struct InMemoryBiRepository {
-    runs: Mutex<Vec<Run>>,
-}
-
-impl InMemoryBiRepository {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Every run recorded so far, in insertion order.
-    pub fn all(&self) -> Vec<Run> {
-        self.runs.lock().expect("runs").clone()
-    }
-}
-
-#[async_trait]
-impl BiRepository for InMemoryBiRepository {
-    async fn record_run(
-        &self,
-        activity_id: &str,
-        timestamp: i64,
-        variables: BTreeMap<String, String>,
-    ) -> NextResult<()> {
-        let mut runs = self.runs.lock().expect("runs");
-        let existing = runs
-            .iter()
-            .position(|run| run.activity_id == activity_id && run.timestamp == timestamp);
-        let mut merged = match existing {
-            Some(index) => runs.remove(index).variables,
-            None => BTreeMap::new(),
-        };
-        merged.extend(variables);
-        runs.push(Run::new(activity_id, timestamp, merged));
-        Ok(())
-    }
-
-    async fn list_runs(&self, activity_id: &str, filters: RunFilters) -> NextResult<Vec<Run>> {
-        let runs = self.runs.lock().expect("runs");
-        let mut found: Vec<Run> = runs
-            .iter()
-            .filter(|run| {
-                run.activity_id == activity_id && run.timestamp >= filters.from() && run.timestamp <= filters.to()
-            })
-            .cloned()
-            .collect();
-        found.sort_by_key(|run| run.timestamp);
-        if let Some(last) = filters.last_n.filter(|n| *n > 0) {
-            let skip = found.len().saturating_sub(last as usize);
-            found = found.split_off(skip);
-        }
-        Ok(found)
-    }
-
-    async fn run_summary(&self, activity_id: &str, filters: RunFilters) -> NextResult<RunSummary> {
-        let found = self.list_runs(activity_id, filters).await?;
-        Ok(RunSummary {
-            count: found.len(),
-            first_run_at: found.first().map(|run| run.timestamp),
-            last_run_at: found.last().map(|run| run.timestamp),
-        })
-    }
-
-    async fn run_stats(&self, activity_id: &str, filters: RunFilters, deltas: Vec<DeltaSpec>) -> NextResult<Stats> {
-        let found = self.list_runs(activity_id, filters).await?;
-        Ok(StatsCalculator::compute(activity_id, found, deltas))
-    }
-
-    async fn delete_run(&self, activity_id: &str, timestamp: i64) -> NextResult<()> {
-        self.runs
-            .lock()
-            .expect("runs")
-            .retain(|run| !(run.activity_id == activity_id && run.timestamp == timestamp));
-        Ok(())
-    }
-
-    async fn delete_runs(&self, activity_id: &str) -> NextResult<()> {
-        self.runs
-            .lock()
-            .expect("runs")
-            .retain(|run| run.activity_id != activity_id);
-        Ok(())
-    }
-
-    async fn activity_ids(&self) -> NextResult<Vec<String>> {
-        let runs = self.runs.lock().expect("runs");
-        let mut ids: Vec<String> = Vec::new();
-        for run in runs.iter() {
-            if !ids.contains(&run.activity_id) {
-                ids.push(run.activity_id.clone());
-            }
-        }
-        Ok(ids)
-    }
-
-    async fn export_all(&self) -> NextResult<Vec<Run>> {
-        Ok(self.all())
-    }
-
-    async fn import_all(&self, incoming: Vec<Run>) -> NextResult<usize> {
-        let count = incoming.len();
-        let mut runs = self.runs.lock().expect("runs");
-        for run in incoming {
-            runs.retain(|kept| !(kept.activity_id == run.activity_id && kept.timestamp == run.timestamp));
-            runs.push(run);
-        }
-        Ok(count)
-    }
 }

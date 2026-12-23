@@ -5,14 +5,21 @@ returns the detection's timestamp as its **output** (Europe/Paris by default): n
 variable (e.g. `T_DETECT`) to use it afterwards.
 
 **Background.** This service declares `requires_foreground`, so any activity holding it runs under a
-platform background session (on Android, a foreground service of type `microphone` with a persistent
-notification and a wake lock; on iOS, the `audio` background mode) and keeps listening with the
-screen off or locked.
+platform background session. On Android that is a foreground service of type `microphone`, with a
+persistent notification and a wake lock, and the listening carries on with the screen off or locked.
+In the web build it is the screen wake lock, which only holds while the page is in front.
 
-**Offline by design.** Recognition runs entirely on the device through the open-source engine
-compiled into the app (Vosk), on a per-language model Next installs on request. There is no
-proprietary speech service and no network call while listening. When the language pack is missing,
-saving the activity in the editor offers to download it (`NextService::optional_downloads`).
+**Offline in the Android app.** There, recognition runs entirely on the device through the
+open-source engine compiled into the app (Vosk), on a per-language model Next installs on request:
+no proprietary speech service, and no network call while listening. When the language pack is
+missing, saving the activity in the editor offers to download it
+(`NextService::optional_downloads`).
+
+**Not offline in the web build.** A browser has no engine Next could ship, so there the service
+uses the browser's own recognizer — which, in Safari and in Chrome, sends the audio to the
+vendor's servers. The service works the same way and takes the same parameters; what changes is
+that it needs a connection and that the voice leaves the device. The README's "iOS" section says
+so plainly, and there is nothing to download: every language the browser accepts reads as ready.
 
 Precision: the timestamp is taken the moment the word shows up in a transcript, partial or final. It
 follows the pronunciation with the engine's latency (a few hundred milliseconds); it does not mark

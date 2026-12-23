@@ -167,7 +167,7 @@ pub trait NextService: Send + Sync {
 
     /// True if the service must keep working with the screen off or the app in the background (e.g. the
     /// `listener`'s microphone). Any activity holding one runs under a platform background session
-    /// (persistent notification on Android, background audio mode on iOS): see `next_runtime`.
+    /// (on Android, a persistent notification; in a browser, the screen wake lock): see `next_runtime`.
     fn requires_foreground(&self) -> bool {
         false
     }

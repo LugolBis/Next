@@ -3,8 +3,11 @@
 //! The core and the services never touch a platform API: they take these traits. Each has a portable
 //! implementation where the Rust ecosystem provides one (microphone through `cpal`, speech synthesis
 //! through `tts`, downloads through `ureq`) and a no-op implementation used off-device and in tests.
-//! The Android and iOS specifics that no crate covers (vibration, runtime permissions, the background
-//! session that keeps the microphone alive with the screen off) live in [`android`] and [`apple`].
+//! The Android specifics that no crate covers (vibration, runtime permissions, the foreground service
+//! that keeps the microphone alive with the screen off) live in [`android`].
+//!
+//! There is no iOS module: Next reaches iPhones as a web page, and what a browser provides is
+//! implemented against these same traits in `next-web`.
 
 pub mod audio;
 pub mod background;
@@ -16,9 +19,6 @@ pub mod vibration;
 
 #[cfg(target_os = "android")]
 pub mod android;
-
-#[cfg(any(target_os = "ios", target_os = "macos"))]
-pub mod apple;
 
 pub use audio::{AudioCapture, AudioFormat, AudioStream, NoAudioCapture};
 pub use background::{BackgroundSession, NoBackgroundSession};

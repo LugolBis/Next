@@ -71,11 +71,7 @@ pub fn default_vibrator() -> Arc<dyn Vibrator> {
     {
         Arc::new(crate::android::AndroidVibrator)
     }
-    #[cfg(target_os = "ios")]
-    {
-        Arc::new(crate::apple::AppleVibrator)
-    }
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "android"))]
     {
         Arc::new(NoVibrator::default())
     }

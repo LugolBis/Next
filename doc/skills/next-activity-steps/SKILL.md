@@ -1,6 +1,6 @@
 ---
 name: next-activity-steps
-description: "Génère et valide des étapes JSON (id, serviceId, params, outputVariable, slots) pour les activities de l'application Next (Android et iOS), à partir du catalogue de services Next. À utiliser dès que l'utilisateur veut créer, modifier, compléter ou vérifier une activity, une étape ou un enchaînement d'étapes Next, même s'il ne nomme aucun service. Services couverts : bi, case, clock, condition, dashboard, exception, listener, loop, match, retry, set, speaker, vibrate, wait."
+description: "Génère et valide des étapes JSON (id, serviceId, params, outputVariable, slots) pour les activities de l'application Next (Android et navigateur), à partir du catalogue de services Next. À utiliser dès que l'utilisateur veut créer, modifier, compléter ou vérifier une activity, une étape ou un enchaînement d'étapes Next, même s'il ne nomme aucun service. Services couverts : bi, case, clock, condition, dashboard, exception, listener, loop, match, retry, set, speaker, vibrate, wait."
 ---
 
 # Étapes JSON pour les services Next

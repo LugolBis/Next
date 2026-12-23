@@ -71,7 +71,10 @@ fn service(transcripts: Vec<Transcript>, frames: usize, root: &std::path::Path) 
         fixed_clock(),
     );
     let models = Arc::new(ModelStore::new(root, catalog(), Arc::new(NoDownloads)));
-    ListenerService::new(Arc::new(ListenerDeps { spotter, models }))
+    ListenerService::new(Arc::new(ListenerDeps {
+        spotter: Arc::new(spotter),
+        models,
+    }))
 }
 
 fn params(pairs: &[(&str, &str)]) -> ServiceParams {

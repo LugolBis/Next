@@ -1,0 +1,44 @@
+[package]
+name = "next-web"
+description = "What the browser provides, so Next runs in Safari and the other iOS browsers: storage, voice, vibration, wake lock and keyword recognition."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Nothing here is compiled for a phone or a computer: the whole crate is browser-only.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+next-core.workspace = true
+next-listener.workspace = true
+next-platform.workspace = true
+next-services.workspace = true
+next-storage.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+log.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.web-sys]
+version = "0.3"
+features = [
+    "Blob",
+    "BlobPropertyBag",
+    "console",
+    "Document",
+    "Element",
+    "HtmlAnchorElement",
+    "HtmlElement",
+    "Navigator",
+    "Storage",
+    "Window",
+    "SpeechSynthesis",
+    "SpeechSynthesisErrorEvent",
+    "SpeechSynthesisEvent",
+    "SpeechSynthesisUtterance",
+    "Url",
+]

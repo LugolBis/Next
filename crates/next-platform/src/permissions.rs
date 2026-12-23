@@ -40,11 +40,7 @@ pub fn default_checker() -> Arc<dyn PermissionChecker> {
     {
         Arc::new(crate::android::AndroidPermissions)
     }
-    #[cfg(target_os = "ios")]
-    {
-        Arc::new(crate::apple::ApplePermissions)
-    }
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "android"))]
     {
         Arc::new(next_core::permission::AllowAll)
     }
@@ -56,11 +52,7 @@ pub fn default_platform_permissions() -> Option<Arc<dyn PlatformPermissions>> {
     {
         Some(Arc::new(crate::android::AndroidPermissions))
     }
-    #[cfg(target_os = "ios")]
-    {
-        Some(Arc::new(crate::apple::ApplePermissions))
-    }
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "android"))]
     {
         None
     }

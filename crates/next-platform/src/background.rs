@@ -8,8 +8,9 @@ use next_core::service::NextResult;
 /// service runs.
 ///
 /// On Android this is a foreground service of type `microphone`: a persistent notification with a
-/// "Arrêter" action, plus a bounded partial wake lock. On iOS it is the `audio` background mode, which
-/// the capture session keeps alive on its own, plus a local notification so the user can come back.
+/// "Arrêter" action, plus a bounded partial wake lock. In a browser there is no such thing; the web
+/// build holds the screen awake while the page is in front, and nothing survives being switched away
+/// from (see `next_web::wake`).
 pub trait BackgroundSession: Send + Sync {
     /// Starts the session for `activity_name`. Fails when the platform refuses (a missing permission, a
     /// background start Android does not allow): the message is shown to the user.
@@ -62,11 +63,7 @@ pub fn default_session() -> Arc<dyn BackgroundSession> {
     {
         Arc::new(crate::android::AndroidBackgroundSession)
     }
-    #[cfg(target_os = "ios")]
-    {
-        Arc::new(crate::apple::AppleBackgroundSession)
-    }
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "android"))]
     {
         Arc::new(NoBackgroundSession)
     }

@@ -78,7 +78,7 @@ pub type HttpDownloader = OfflineDownloader;
 
 #[cfg(feature = "download")]
 mod http {
-    //! HTTPS downloads through `ureq` with rustls, which needs no system TLS stack on Android or iOS.
+    //! HTTPS downloads through `ureq` with rustls, which needs no system TLS stack on Android.
 
     use std::io::{Read, Write};
     use std::path::Path;

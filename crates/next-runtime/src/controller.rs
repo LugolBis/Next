@@ -8,7 +8,6 @@ use next_core::model::{Activity, SlotRow, StepRow, StepTree, TreeRow};
 use next_core::registry::ServiceRegistry;
 use next_platform::background::BackgroundSession;
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::task::JoinHandle;
 
 use crate::state::{RowKind, RunState, StepState, StepStatus};
 
@@ -39,7 +38,7 @@ pub struct RunController {
 /// The run task and the counter that stops a cancelled run from disturbing the next one.
 #[derive(Default)]
 struct Jobs {
-    job: Option<JoinHandle<()>>,
+    job: Option<next_core::task::Task>,
     /// Fires to cancel the current run: dropping the engine's future *is* the cancellation.
     cancel: Option<oneshot::Sender<()>>,
     current_run: u64,
@@ -199,7 +198,7 @@ impl RunController {
         jobs.cancel = Some(cancel);
 
         let controller = Arc::clone(self);
-        jobs.job = Some(tokio::spawn(async move {
+        jobs.job = Some(next_core::task::spawn(async move {
             // The previous run frees the microphone and the voice before the new one starts.
             if let Some(cancel) = previous_cancel {
                 let _ = cancel.send(());

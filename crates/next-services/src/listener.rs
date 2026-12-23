@@ -13,7 +13,7 @@ use next_core::service::{
 };
 use next_core::time::Timestamps;
 use next_listener::models::{LanguagePack, PackStatus};
-use next_listener::{KeywordSpotter, ModelStore};
+use next_listener::{KeywordListener, PackLibrary};
 use next_platform::permissions::permission;
 
 /// The default recognition language.
@@ -27,8 +27,10 @@ const ERR_NO_MICROPHONE: &str = "listener.no_microphone";
 
 /// What the listener needs from the rest of the app.
 pub struct ListenerDeps {
-    pub spotter: KeywordSpotter,
-    pub models: Arc<ModelStore>,
+    /// Whoever can hear the keyword: the offline engine on a phone, the browser's recognizer on the web.
+    pub spotter: Arc<dyn KeywordListener>,
+    /// Whoever knows which languages can be listened to, and installs their packs.
+    pub models: Arc<dyn PackLibrary>,
 }
 
 /// Service `listener`: listens to the microphone until it hears a keyword ("next" by default) and
@@ -36,14 +38,21 @@ pub struct ListenerDeps {
 /// variable (e.g. `T_DETECT`) to use it afterwards.
 ///
 /// **Background.** This service declares `requires_foreground`, so any activity holding it runs under a
-/// platform background session (on Android, a foreground service of type `microphone` with a persistent
-/// notification and a wake lock; on iOS, the `audio` background mode) and keeps listening with the
-/// screen off or locked.
+/// platform background session. On Android that is a foreground service of type `microphone`, with a
+/// persistent notification and a wake lock, and the listening carries on with the screen off or locked.
+/// In the web build it is the screen wake lock, which only holds while the page is in front.
 ///
-/// **Offline by design.** Recognition runs entirely on the device through the open-source engine
-/// compiled into the app (Vosk), on a per-language model Next installs on request. There is no
-/// proprietary speech service and no network call while listening. When the language pack is missing,
-/// saving the activity in the editor offers to download it ([`NextService::optional_downloads`]).
+/// **Offline in the Android app.** There, recognition runs entirely on the device through the
+/// open-source engine compiled into the app (Vosk), on a per-language model Next installs on request:
+/// no proprietary speech service, and no network call while listening. When the language pack is
+/// missing, saving the activity in the editor offers to download it
+/// ([`NextService::optional_downloads`]).
+///
+/// **Not offline in the web build.** A browser has no engine Next could ship, so there the service
+/// uses the browser's own recognizer — which, in Safari and in Chrome, sends the audio to the
+/// vendor's servers. The service works the same way and takes the same parameters; what changes is
+/// that it needs a connection and that the voice leaves the device. The README's "iOS" section says
+/// so plainly, and there is nothing to download: every language the browser accepts reads as ready.
 ///
 /// Precision: the timestamp is taken the moment the word shows up in a transcript, partial or final. It
 /// follows the pronunciation with the engine's latency (a few hundred milliseconds); it does not mark
@@ -130,7 +139,7 @@ impl NextService for ListenerService {
         match self.deps.models.status(language) {
             PackStatus::Unsupported => vec![StepCheck::error(format!(
                 "Aucun pack hors-ligne pour la langue « {language} ». Langues disponibles : {}.",
-                self.deps.models.catalog().languages().join(", ")
+                self.deps.models.languages().join(", ")
             ))],
             PackStatus::InvalidTag => vec![StepCheck::error(format!(
                 "« {language} » n'est pas un code de langue valide (exemples : fr-FR, en-US)."
@@ -175,7 +184,7 @@ impl NextService for ListenerService {
                         DownloadErrorKind::InvalidParameter,
                         format!(
                             "Aucun pack hors-ligne pour la langue « {language} ». Langues disponibles : {}.",
-                            self.deps.models.catalog().languages().join(", ")
+                            self.deps.models.languages().join(", ")
                         ),
                     )
                     .with_code(ERR_LANGUAGE_UNSUPPORTED)
@@ -209,7 +218,7 @@ impl NextService for ListenerService {
         let language = params.string("language")?.to_string();
 
         let heard = if timeout > 0 {
-            match tokio::time::timeout(
+            match next_core::time::timeout(
                 Duration::from_secs(timeout as u64),
                 self.deps.spotter.listen(&keyword, &language),
             )

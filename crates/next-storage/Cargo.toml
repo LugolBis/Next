@@ -17,7 +17,11 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
-# `bundled` compiles SQLite from source, which is what makes one build work on Android and iOS alike.
+
+# SQLite is for the devices. A browser has no file to open it on, and compiling it to WebAssembly
+# would buy nothing: the web build keeps its runs in the browser's own storage (see `next-web`).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# `bundled` compiles SQLite from source, which is what makes one build work on every device alike.
 rusqlite = { version = "0.44", features = ["bundled"] }
 
 [dev-dependencies]

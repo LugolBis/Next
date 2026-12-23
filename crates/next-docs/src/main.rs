@@ -152,7 +152,11 @@ fn services() -> Vec<Arc<dyn NextService>> {
         speech: Arc::new(NoSpeech),
         vibration: Arc::new(NoVibrator::default()),
         listener: Arc::new(ListenerDeps {
-            spotter: KeywordSpotter::new(Arc::new(NoAudioCapture), Arc::new(UnavailableRecognizer), clock),
+            spotter: Arc::new(KeywordSpotter::new(
+                Arc::new(NoAudioCapture),
+                Arc::new(UnavailableRecognizer),
+                clock,
+            )),
             models,
         }),
     };

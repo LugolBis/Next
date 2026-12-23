@@ -170,7 +170,7 @@ impl NextService for LoopService {
                 if !check_first && has_stop_condition && should_stop(block).await? {
                     break Ok(());
                 }
-                tokio::time::sleep(ITERATION_PAUSE).await;
+                next_core::time::sleep(ITERATION_PAUSE).await;
             }
         }
         .await;
