@@ -26,6 +26,13 @@ const STYLE: &str = include_str!("../assets/next.css");
 /// A browser has no threads to hand out and no runtime to build: the page's own task queue runs
 /// everything, and `next_core::task` and `next_core::time` are what the engine waits on there.
 pub fn run() {
+    // Avant tout le reste : sur un téléphone, une panique Rust ne laisse qu'une boîte de dialogue
+    // muette et une ligne dans un journal système qu'il faut un câble et `adb` pour lire. Ce crochet
+    // la recopie dans `crash.log`, à côté des données de l'application, d'où elle se récupère en
+    // branchant le téléphone. Il ne change rien à la façon dont le processus se termine.
+    #[cfg(target_os = "android")]
+    next_platform::android::report_panics();
+
     #[cfg(not(target_arch = "wasm32"))]
     {
         let runtime = tokio::runtime::Builder::new_multi_thread()
