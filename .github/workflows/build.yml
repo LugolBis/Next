@@ -227,8 +227,12 @@ jobs:
           curl -fsSL -o vosk.aar "$url"
           unzip -q vosk.aar -d aar
           find aar -name 'libvosk.so' -print
-          # Un chemin de link par ABI : chaque cible Rust trouve ainsi SON libvosk, quel que soit le
-          # nombre d'ABI que dx construit.
+          # Deux arguments par ABI, et ils ne servent pas à la même chose. `-L` donne au linker le
+          # dossier où trouver `-lvosk`, que le crate `vosk` réclame. `-C link-arg=<le .so lui-même>`
+          # nomme le fichier : `dx` relit les arguments du linker et recopie dans jniLibs chacun de
+          # ceux qui finissent par `.so` — c'est ainsi qu'il embarque déjà libc++_shared et OpenSSL.
+          # Avec le seul dossier, rien ne correspondait, et le paquet sortait sans libvosk : l'éditeur
+          # de liens dynamique abandonnait au lancement, l'application ne s'ouvrait pas.
           declare -A targets=(
             [arm64-v8a]=CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS
             [armeabi-v7a]=CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS
@@ -239,7 +243,7 @@ jobs:
             dir="$GITHUB_WORKSPACE/target/vosk/$abi"
             mkdir -p "$dir"
             cp "aar/jni/$abi/libvosk.so" "$dir/"
-            echo "${targets[$abi]}=-L $dir" >> "$GITHUB_ENV"
+            echo "${targets[$abi]}=-L $dir -C link-arg=$dir/libvosk.so" >> "$GITHUB_ENV"
           done
 
       # Le paquet tient ses deux numéros du build.gradle.kts que `dx` génère, et non du manifeste, que
@@ -286,21 +290,9 @@ jobs:
                 --package-types apk --target "$ANDROID_TARGET")
           if [ "$RELEASE" = "true" ]; then args+=(--release); fi
           dx "${args[@]}"
-
-      # `libmain.so` est lié dynamiquement à libvosk — `readelf -d` y montre `NEEDED libvosk.so`. Sans
-      # ce fichier dans le paquet, l'application ne s'ouvre pas du tout : l'éditeur de liens dynamique
-      # abandonne avant le premier écran. Or `dx` ne dépose dans jniLibs que ce qu'il a lui-même
-      # construit, et libvosk vient d'un AAR. On l'y met donc, et on rejoue l'assemblage : `dx` ne vide
-      # jamais ce dossier, et cette seconde passe ne recompile rien — elle refait l'APK.
-      - name: Ajouter libvosk au paquet
-        run: |
           jni="$(find target/dx -type d -path "*/app/src/main/jniLibs/$ANDROID_ABI" -print -quit)"
-          [ -n "$jni" ] || { echo "::error::jniLibs/$ANDROID_ABI introuvable : la construction n'a pas produit l'arborescence attendue."; exit 1; }
-          cp "$GITHUB_WORKSPACE/target/vosk/$ANDROID_ABI/libvosk.so" "$jni/"
-          args=(bundle --package next-app --platform android --features mobile,device
-                --package-types apk --target "$ANDROID_TARGET")
-          if [ "$RELEASE" = "true" ]; then args+=(--release); fi
-          dx "${args[@]}"
+          echo "bibliothèques natives remises à Gradle ($jni) :"
+          ls -lL "$jni" 2>/dev/null || echo "::warning::jniLibs/$ANDROID_ABI introuvable."
 
       # Ce que contient le paquet décide s'il s'installe et s'il démarre ; rien d'autre dans la chaîne
       # ne le regarde. Le premier APK que cette pipeline a signé portait la seule ABI x86_64 et pas de
