@@ -1,0 +1,51 @@
+[package]
+name = "next-app"
+description = "The Next application: its Dioxus interface, shared by the Android and iOS builds."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+next-core.workspace = true
+next-listener.workspace = true
+next-platform.workspace = true
+next-runtime.workspace = true
+next-services.workspace = true
+next-storage.workspace = true
+chrono.workspace = true
+log.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+dioxus = "0.7.10"
+
+# A phone and a computer run the engine on Tokio, off the thread that draws, and read and write files.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "macros", "fs"] }
+
+# A browser has one task queue and no files: `next-web` is the device layer there.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+next-web.workspace = true
+
+[features]
+default = []
+# The renderer. `mobile` is Android's WebView; `desktop` is the same renderer on a computer, which is
+# how the interface is tried out off-device; `web` is a browser, which is how Next reaches iOS. None is
+# on by default, so `cargo check` works anywhere.
+mobile = ["dioxus/mobile"]
+desktop = ["dioxus/desktop"]
+# The browser, which is how Next runs on iOS: the same interface, served as a page.
+web = ["dioxus/web"]
+# Everything the device can do: the microphone, the voice, the downloads and the offline engine.
+device = ["next-platform/device", "vosk"]
+# The offline recognition engine (Vosk, Apache-2.0). Separate because it needs the native library.
+vosk = ["next-listener/vosk"]
+
+[[bin]]
+name = "next"
+path = "src/main.rs"
+
+[dev-dependencies]
+async-trait.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "time"] }

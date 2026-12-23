@@ -1,0 +1,20 @@
+[package]
+name = "next-runtime"
+description = "Owns the one running activity: the run state the UI observes, the background session, and resuming a failed step."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+next-core.workspace = true
+next-platform.workspace = true
+async-trait.workspace = true
+log.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+
+[dev-dependencies]
+next-core = { workspace = true, features = ["test-util"] }
+next-services.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "test-util"] }

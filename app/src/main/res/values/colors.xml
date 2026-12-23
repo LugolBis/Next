@@ -1,4 +1,0 @@
-<resources>
-    <!-- Fond de l'icône : blanc, pour la lisibilité du wordmark noir/bleu. Modifiable ici. -->
-    <color name="ic_launcher_background">#FFFFFF</color>
-</resources>

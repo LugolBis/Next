@@ -1,20 +1,21 @@
 # `set` — Set
 
-Service `set` : calcule une **expression** et range le résultat dans une **variable globale** (créée si elle n'existe
-pas, écrasée sinon). C'est le même langage que le service `condition` (voir `core/expr/ExpressionHelp.kt`), mais le
-résultat n'est pas forcément un booléen : nombre, texte, vrai/faux ou date.
+Service `set`: computes an **expression** and puts the result into a **global variable** (created
+when it does not exist, overwritten otherwise). It is the same language as the `condition` service,
+but the result need not be a boolean: a number, a text, true/false or a date.
 
-Exemples (`variable` = `expression`) :
- - `N` = `$N + 1` (compteur) ; `TOTAL` = `$TOTAL + (time($T1) - time($T0))` (cumul de durées) ;
- - `NOM` = `upper(trim($NOM))` ; `ANSWER` = `$SCORE >= 10 && $TRIES < 3` (booléen) ;
- - `LIMITE` = `now() + seconds(30)` (date).
+Examples (`variable` = `expression`):
+ - `N` = `$N + 1` (a counter); `TOTAL` = `$TOTAL + (time($T1) - time($T0))` (accumulated durations);
+ - `NOM` = `upper(trim($NOM))`; `ANSWER` = `$SCORE >= 10 && $TRIES < 3` (a boolean);
+ - `LIMITE` = `now() + seconds(30)` (a date).
 
-L'expression n'est **jamais substituée textuellement** : les `$NOM` sont liés aux variables avec leur type (comme dans
-`condition`). La variable n'est écrite que si l'évaluation réussit en entier : une erreur ne la modifie pas.
+The expression is *never* substituted textually: the `$NAME`s are bound to the variables with their
+type, as in `condition`. The variable is written only when the evaluation succeeds in full: an error
+leaves it alone.
 
-Plusieurs opérations → plusieurs étapes `set`, exécutées dans l'ordre (la 2e voit le résultat de la 1re).
+Several operations mean several `set` steps, run in order (the second sees the first's result).
 
-Sortie : la valeur calculée (donc aussi utilisable via « Stocker la sortie dans la variable »).
+Output: the computed value, so it also works with "Stocker la sortie dans la variable".
 
 ## Caractéristiques
 

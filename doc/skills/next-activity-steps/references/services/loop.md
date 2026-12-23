@@ -1,21 +1,21 @@
 # `loop` — Loop
 
-Service `loop` : répète les étapes de l'emplacement **« Répéter »**. Les boucles peuvent s'imbriquer.
+Service `loop`: repeats the steps of the **"Répéter"** slot. Loops may nest.
 
-Arrêt de la boucle (le premier qui survient) :
- - `times` : nombre d'itérations ;
- - l'emplacement **« Arrêter quand »** : on y place une étape (typiquement `condition`) ; la **sortie de la dernière
-   étape** doit valoir `true` pour arrêter. Évalué **après** chaque itération (do-while) ou **avant** (`checkFirst`) ;
- - `maxIterations` : garde-fou, **uniquement sans `times`** — atteint, la boucle échoue (elle ne s'arrête pas en silence).
+The loop stops on whichever comes first:
+ - `times`: a number of iterations;
+ - the **"Arrêter quand"** slot: put a step there (typically a `condition`); the *output of the last
+   step* must be `true` to stop. Evaluated *after* each iteration (do-while) or *before* it
+   (`checkFirst`);
+ - `maxIterations`: a guard rail, *only without `times`* — reaching it fails the loop, so it never
+   stops silently.
 
-Variables : tout ce qui est visible avant la boucle l'est dedans ; ce que les étapes y définissent (leur variable de
-sortie) reste visible **après**. Seule exception, `indexVariable` : numéro d'itération (1, 2, …) **local à la boucle**,
-qui masque puis restaure une variable de même nom (des boucles imbriquées peuvent donc réutiliser `I` sans conflit).
+Variables: everything visible before the loop is visible inside it, and what the steps define (their
+output variable) stays visible *after*. The one exception is `indexVariable`: the iteration number
+(1, 2, ...) *local to the loop*, which shadows and then restores a variable of the same name, so
+nested loops may both use `I` without clashing.
 
-Sortie : le nombre d'itérations effectuées.
-
-Une pause de 1 ms sépare les itérations : l'exécution se fait sur le thread principal, une boucle sans aucune
-attente (ex. une simple condition) le figerait.
+Output: how many iterations ran.
 
 ## Caractéristiques
 
@@ -28,7 +28,7 @@ attente (ex. une simple condition) le figerait.
 |-----------|------|-------------|--------|-------------|
 | `times` | INT | non | — | Nombre d'itérations (vide : jusqu'à la condition d'arrêt) |
 | `indexVariable` | STRING | non | — | Variable recevant le n° d'itération (1, 2…), locale à la boucle. Ex. I |
-| `checkFirst` | BOOLEAN | non | `false` | Évaluer la condition d'arrêt avant chaque itération (while) au lieu d'après (do-while) |
+| `checkFirst` | BOOL | non | `false` | Évaluer la condition d'arrêt avant chaque itération (while) au lieu d'après (do-while) |
 | `maxIterations` | INT | non | `1000` | Garde-fou sans « times » : au-delà, la boucle échoue |
 
 ## Slots (étapes imbriquées)

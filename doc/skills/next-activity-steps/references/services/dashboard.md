@@ -1,8 +1,8 @@
 # `dashboard` — DashBoard
 
-Service `dashboard` : évalue un DashBoard enregistré (via l'API BI) et renvoie son **résumé texte**
-en output (ex. « Temps de réaction: Mesures 12, Moyenne 842 ms, … »), réutilisable par exemple par un
-service `speaker` (`$SUMMARY`). L'affichage graphique est l'écran « Previous » de l'application.
+Service `dashboard`: evaluates a saved dashboard (through the BI API) and returns its **text
+summary** as output (e.g. "Temps de réaction: Mesures 12, Moyenne 842 ms, …"), reusable by a
+`speaker` step (`$SUMMARY`). The graphical rendering is the app's "Previous" screen.
 
 ## Caractéristiques
 

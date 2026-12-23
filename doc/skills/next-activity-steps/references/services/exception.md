@@ -1,10 +1,10 @@
 # `exception` — Exception
 
-Service `exception` : échoue volontairement avec le message fourni.
+Service `exception`: fails on purpose with the given message.
 
-Utile pour tester la gestion d'erreurs d'une activity (reprise, `retry`, `try`, journalisation…).
-Le paramètre `text` est un [ParamType.STRING] ordinaire : l'engine substitue les `$VARIABLE`
-avant l'appel, exactement comme pour les autres services. Rien à faire ici.
+Useful to exercise an activity's error handling (resuming, `retry`, logging...). The `text`
+parameter is an ordinary string: the engine substitutes `$VARIABLE` before the call, exactly as for
+every other service. Nothing to do here.
 
 ## Caractéristiques
 

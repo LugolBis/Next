@@ -1,0 +1,53 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/next-core",
+    "crates/next-platform",
+    "crates/next-listener",
+    "crates/next-services",
+    "crates/next-storage",
+    "crates/next-runtime",
+    "crates/next-web",
+    "crates/next-app",
+    "crates/next-docs",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.82"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/LugolBis/Next"
+
+[workspace.dependencies]
+next-core = { path = "crates/next-core" }
+next-platform = { path = "crates/next-platform" }
+next-listener = { path = "crates/next-listener" }
+next-services = { path = "crates/next-services" }
+next-storage = { path = "crates/next-storage" }
+next-runtime = { path = "crates/next-runtime" }
+next-web = { path = "crates/next-web" }
+
+anyhow = "1.0"
+async-trait = "0.1"
+# `wasmbind` is what makes `now()` read the browser's clock in the web build; on a phone or a
+# computer the feature adds nothing to the graph.
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde", "wasmbind"] }
+chrono-tz = "0.10"
+futures = "0.3"
+log = "0.4"
+regex = "1.11"
+rust_decimal = { version = "1.43", default-features = false, features = ["std", "maths", "serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+thiserror = "2.0"
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time", "macros"] }
+# `js` gives the browser's own randomness, which `wasm32-unknown-unknown` has no other source for.
+uuid = { version = "1.11", features = ["v4", "js"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

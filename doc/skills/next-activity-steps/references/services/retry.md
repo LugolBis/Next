@@ -1,30 +1,28 @@
 # `retry` — Retry
 
-Service `retry` : répète les étapes de l'emplacement **« Étapes à réessayer »** tant qu'elles échouent
-et qu'il reste des tentatives.
+Service `retry`: runs the steps of the **"Étapes à réessayer"** slot again while they fail and
+attempts remain.
 
-Sémantique :
- - `times` : **nombre maximal de tentatives**, l'exécution initiale comprise (min 1, défaut 3).
-   Exemple : `times = 3` → au plus 3 exécutions du body (1 essai + 2 ré-essais) ;
-   `times = 1` → une seule exécution, aucun ré-essai.
- - Le body est relancé **depuis le début** à chaque tentative ; les variables qu'il a définies lors d'une
-   tentative échouée conservent leur valeur (comme pour un `loop` interrompu).
- - En cas de succès (aucune exception), on sort immédiatement.
- - Si la dernière tentative échoue, l'erreur d'origine est relancée telle quelle (l'engine/écran d'exécution
-   l'affiche comme pour n'importe quel service).
+Semantics:
+ - `times`: the **largest number of attempts**, the first run included (at least 1, 3 by default).
+   `times = 3` means at most 3 runs of the body (1 try plus 2 retries); `times = 1` means one run and
+   no retry.
+ - The body restarts *from the beginning* on each attempt; the variables a failed attempt defined
+   keep their value (as with an interrupted `loop`).
+ - On success (no error) it returns at once.
+ - If the last attempt fails, the original error propagates untouched: the engine and the run screen
+   show it like any other service's.
 
-Variables : tout ce qui est visible avant l'étape l'est dedans ; ce que le body définit reste visible après.
-Seule exception, `attemptVariable` : n° de tentative (1, 2, …) **local au service**, qui masque puis restaure
-une variable de même nom.
+Variables: everything visible before the step is visible inside, and what the body defines stays
+visible after. The one exception is `attemptVariable`: the attempt number (1, 2, ...) *local to the
+service*, which shadows and then restores a variable of the same name.
 
-Sortie : le nombre de tentatives réellement effectuées (utile pour logguer ou vérifier qu'un retry a eu lieu).
+Output: how many attempts actually ran, which is handy to log or to check a retry happened.
 
-Reprise manuelle : seule l'erreur de la **dernière** tentative est proposée à la reprise (voir
-[BlockRunner.setHandlesChildErrors]). Si l'utilisateur relance l'étape et qu'elle réussit, le body se poursuit
-normalement dans cette même tentative ; une nouvelle erreur reste définitive (il n'y a plus de tentative).
-
-Une pause (au moins 1 ms) sépare les tentatives, pour les mêmes raisons que dans `loop` : éviter de figer le
-thread principal et laisser la coroutine céder / être annulée.
+Manual resume: only the *last* attempt's error is offered for resuming (see
+`next_core::service::BlockRunner::set_handles_child_errors`). If the user resumes the step and it
+succeeds, the body carries on inside that same attempt; a fresh error is final, since no attempt is
+left.
 
 ## Caractéristiques
 

@@ -1,9 +1,10 @@
 # `clock` — Clock
 
-Service `clock` : renvoie l'instant courant en **output**. Nommez la variable de sortie de l'étape
-(ex. `T0`) pour la réutiliser ensuite (`$T0`, service `bi`, dashboards…).
+Service `clock`: returns the current instant as its **output**. Name the step's output variable
+(e.g. `T0`) to reuse it afterwards (`$T0`, the `bi` service, dashboards...).
 
-Paramètres : `format` (`ISO` par défaut ou `EPOCH_MILLIS`) et `zone` (`Europe/Paris` par défaut, `UTC`…).
+Parameters: `format` (`ISO` by default, or `EPOCH_MILLIS`) and `zone` (`Europe/Paris` by default,
+`UTC`...).
 
 ## Caractéristiques
 
@@ -12,7 +13,10 @@ Paramètres : `format` (`ISO` par défaut ou `EPOCH_MILLIS`) et `zone` (`Europe/
 
 ## Paramètres
 
-Aucun paramètre : utiliser `"params": {}`.
+| Paramètre | Type | Obligatoire | Défaut | Description |
+|-----------|------|-------------|--------|-------------|
+| `format` | STRING | non | `ISO` | Format du timestamp : ISO (2026-11-28T14:03:12.345+01:00) ou EPOCH_MILLIS |
+| `zone` | STRING | non | `Europe/Paris` | Fuseau horaire (Europe/Paris, UTC, …) ; sans effet pour EPOCH_MILLIS |
 
 ## Exemple
 
@@ -20,7 +24,10 @@ Aucun paramètre : utiliser `"params": {}`.
 {
   "id": "<uuid-v4>",
   "serviceId": "clock",
-  "params": {},
+  "params": {
+    "format": "ISO",
+    "zone": "Europe/Paris"
+  },
   "outputVariable": "<CLOCK_OUTPUT>"
 }
 ```

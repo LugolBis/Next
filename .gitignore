@@ -15,3 +15,11 @@
 app/build/
 .vscode
 doc/src/__pycache__
+# Rust
+/target/
+**/*.rs.bk
+
+# La marche à suivre pour configurer CE dépôt : elle parle de vos secrets, de vos réglages GitHub et
+# de l'emplacement de votre clé de signature. Elle ne décrit pas le code, et n'a donc rien à faire
+# dans l'historique. Le README renvoie vers elle.
+/SETUP.md

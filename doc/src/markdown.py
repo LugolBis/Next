@@ -33,7 +33,7 @@ _NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 _DESCRIPTION_HEAD = (
     "Génère et valide des étapes JSON (id, serviceId, params, outputVariable, slots) "
-    "pour les activities de l'application Android Next, à partir du catalogue de "
+    "pour les activities de l'application Next (Android et navigateur), à partir du catalogue de "
     "services Next. À utiliser dès que l'utilisateur veut créer, modifier, compléter "
     "ou vérifier une activity, une étape ou un enchaînement d'étapes Next, même "
     "s'il ne nomme aucun service."
@@ -129,7 +129,7 @@ def render_service_page(svc: ServiceSpec) -> str:
     out.append(f"- **requiresForeground** : {_yes_no(svc.requires_foreground)}")
     if svc.required_permissions:
         perms = ", ".join(_code(p) for p in svc.required_permissions)
-        out.append(f"- **Permissions Android** : {perms}")
+        out.append(f"- **Permissions** : {perms}")
     if svc.has_output:
         out.append("- **Produit une sortie** : oui — la stocker via `outputVariable`")
     else:
@@ -267,7 +267,7 @@ def render_skill_md(services: list[ServiceSpec], name: str = SKILL_NAME) -> str:
             "lit leurs valeurs dans le contexte d'exécution."
         ),
         (
-            "- Paramètre **expression** : valeur = expression Kotlin-like à analyser "
+            "- Paramètre **expression** : valeur = expression du petit langage de Next à analyser "
             '(ex. `"$I >= 5 && time($T1) - time($T0) < 3000"`).'
         ),
         (
@@ -387,5 +387,10 @@ def write_skill(
         target = root / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8", newline="\n")
+
+    # SKILL.md dit à l'agent de lancer `scripts/validate_steps.py` : il faut donc l'y mettre.
+    scripts = root / "scripts"
+    scripts.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(Path(__file__).resolve().parent / "validate_steps.py", scripts / "validate_steps.py")
 
     return root
