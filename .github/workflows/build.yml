@@ -354,9 +354,15 @@ jobs:
         run: |
           mkdir -p dist
           zipalign -p -f 4 "$APK_BUILT" "$RUNNER_TEMP/aligned.apk"
+          # `--v4-signing-enabled false` : sans cela apksigner dépose aussi un `.apk.idsig` à côté du
+          # paquet. Ce fichier n'est la signature de rien qu'on installe à la main — il ne sert qu'à
+          # `adb install --incremental` — mais il voyage dans l'archive téléchargée et laisse croire
+          # qu'il faut l'installer lui aussi. Les schémas v2 et v3, ceux dont dépend l'installation,
+          # restent actifs.
           apksigner sign \
             --ks "$KEYSTORE_FILE" --ks-pass "pass:$KEYSTORE_PASSWORD" \
             --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" \
+            --v4-signing-enabled false \
             --out "dist/Next-${VERSION_NAME}.apk" "$RUNNER_TEMP/aligned.apk"
           ls -l dist
 
