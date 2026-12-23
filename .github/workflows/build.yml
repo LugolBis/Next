@@ -66,6 +66,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2
 
@@ -77,6 +78,16 @@ jobs:
 
       - name: Tests
         run: cargo test --workspace
+
+      # Le code qui parle au matériel vit derrière la feature `device`, qu'aucune vérification
+      # ci-dessus n'active : `cargo clippy --workspace` prend les features par défaut, qui sont vides.
+      # Il ne se compilait donc que dans le job Android, dix minutes plus tard, et un `&config` de trop
+      # y a dormi jusque-là. L'hôte ne peut pas prendre le relais — cpal veut les en-têtes ALSA, tts
+      # ceux de speech-dispatcher — mais la cible wasm, si : les backends web de ces deux bibliothèques
+      # n'ont aucune bibliothèque native à construire, et leur API publique, elle, est la même partout.
+      # `download` reste dehors, faute de pouvoir compiler aws-lc-sys pour wasm.
+      - name: Vérifier le code matériel (features `audio` et `speech`)
+        run: cargo check -p next-platform --features audio,speech --target wasm32-unknown-unknown
 
       # Garde-fou persistance : une migration destructive effacerait les runs des utilisateurs.
       # Les migrations SQLite sont additives et numérotées (crates/next-storage/src/database.rs) ; un

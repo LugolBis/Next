@@ -124,7 +124,7 @@ mod cpal_capture {
                 buffer_size: cpal::BufferSize::Default,
             };
             let format = AudioFormat {
-                sample_rate: config.sample_rate.0,
+                sample_rate: config.sample_rate,
                 channels: config.channels,
             };
             let channels = config.channels as usize;
@@ -134,7 +134,7 @@ mod cpal_capture {
 
             let stream = match supported.sample_format() {
                 SampleFormat::I16 => device.build_input_stream(
-                    &config,
+                    config,
                     move |data: &[i16], _| {
                         let _ = tx.try_send(downmix_i16(data, channels));
                     },
@@ -142,7 +142,7 @@ mod cpal_capture {
                     None,
                 ),
                 SampleFormat::F32 => device.build_input_stream(
-                    &config,
+                    config,
                     move |data: &[f32], _| {
                         let _ = tx.try_send(downmix_f32(data, channels));
                     },
