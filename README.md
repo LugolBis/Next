@@ -286,7 +286,15 @@ The web app has one equivalent rule, and it is the address: **the data belongs t
 
 The same directory means the same database file, and the Kotlin app kept its runs there through Room - another schema, under a version number Room set itself. The app used to refuse such a file and stop at *Next n'a pas pu démarrer*, which on a phone that had ever run the Kotlin release meant it never opened at all. It now tells a foreign database from one of its own: a file whose tables are not Next's is moved beside itself as `next.db.legacy` (the write-ahead log travels with it) and a fresh one is created, so nothing is deleted and the app starts. A database that really is Next's, written by a **newer** build, is still refused - there, refusing is what protects the runs.
 
-**If the app closes on its own.** A phone shows "Next s'est fermée" and keeps the reason to itself; reading it normally takes `adb`, a cable and a computer set up for it. So the app writes it down instead. Both an uncaught Java exception and a Rust panic are appended to **`crash.log`**, in the same directory as the data above — plug the phone in and copy it off, no toolchain needed. Each report carries the date, the build, the Android release and the exact model, then the stack trace. Nothing about how the app dies changes: the handler that was already in place still runs. The one failure it cannot catch is a crash inside the dynamic linker, which kills the process before any code of ours runs - the `NEEDED`, ABI and 16 KB alignment checks in the pipeline exist for that case.
+**If the app closes on its own.** A phone shows "Next s'est fermée" and keeps the reason to itself; reading it normally takes `adb`, a cable and a computer set up for it. So the app writes it down instead, into
+
+```
+Download/Next/next-journal.txt
+```
+
+Not the app's own directory: since Android 11, `Android/data` is hidden from MTP and from every file manager, so a phone plugged into a computer shows nothing there at all. `Download` is written through `MediaStore`, needs no permission from Android 10 onwards, and does show over a cable. (A copy is still kept in the app's directory, which is what older Androids expose.)
+
+Both an uncaught Java exception and a Rust panic land there, and **so does every start of the app**. That last part is the point: a file ending at `Démarrage` says the process got that far and died afterwards, while no file at all says it died before `Application.onCreate` — which means inside the dynamic linker, before any code of ours ran. The two look identical from the outside and need opposite fixes; the `NEEDED`, ABI and 16 KB alignment checks in the pipeline exist for the second. Each entry carries the date, the build, the Android release, the exact model and the ABIs, then the stack trace. Nothing about how the app dies changes: the handler that was already in place still runs.
 
 **Formats.** The JSON files carry a version number: a file written by a newer version of Next is never silently reinterpreted, and a file that cannot be read is set aside as `*.json.corrupt` instead of being overwritten. The SQLite database has numbered, additive migrations (`crates/next-storage/src/database.rs`); dropping or recreating a table is forbidden, a test fails if a version has no migration, and the CI fails if one tries.
 
