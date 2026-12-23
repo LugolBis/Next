@@ -13,7 +13,8 @@ repository.workspace = true
 default = []
 # Microphone capture through cpal (Oboe/AAudio on Android, CoreAudio on iOS).
 audio = ["dep:cpal"]
-# Speech synthesis through the platform engine (TextToSpeech on Android, AVSpeechSynthesizer on iOS).
+# Speech synthesis through the platform engine: `TextToSpeech` on Android, by way of the app's own Kotlin
+# (see `android::AndroidSpeech`), and the `tts` crate on a computer.
 speech = ["dep:tts"]
 # HTTP downloads of optional resources, e.g. the listener's language packs.
 download = ["dep:ureq"]
@@ -28,8 +29,13 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
 
 cpal = { version = "0.18", optional = true }
-tts = { version = "0.26", optional = true }
 ureq = { version = "3.6", optional = true, default-features = false, features = ["rustls"] }
+
+# Never on Android. There this crate exports a `JNI_OnLoad` that looks up a Java class of its own,
+# `rs.tts.Bridge`, and aborts the process when the package does not carry it: the app died inside
+# `System.loadLibrary`, before a line of ours had run.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+tts = { version = "0.26", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

@@ -5,9 +5,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use next_core::service::{NextError, NextResult};
 
-/// Reads text aloud. The platform implementation uses `TextToSpeech` on Android and
-/// `AVSpeechSynthesizer` on a Mac, both through the open-source `tts` crate (the web build uses the
-/// browser's own voices instead, in `next-web`); a future offline engine
+/// Reads text aloud. On Android this is `TextToSpeech`, driven through the app's own Kotlin
+/// (`crate::android::AndroidSpeech`); on a computer it is the system's voice through the open-source
+/// `tts` crate; the web build uses the browser's own voices, in `next-web`. A future offline engine
 /// (Piper and a downloadable voice, say) only has to implement this trait.
 #[async_trait]
 pub trait SpeechSynthesizer: Send + Sync {
@@ -39,7 +39,11 @@ impl SpeechSynthesizer for NoSpeech {
 
 /// The synthesizer this build offers.
 pub fn default_synthesizer() -> Arc<dyn SpeechSynthesizer> {
-    #[cfg(feature = "speech")]
+    #[cfg(all(feature = "speech", target_os = "android"))]
+    {
+        Arc::new(crate::android::AndroidSpeech)
+    }
+    #[cfg(all(feature = "speech", not(target_os = "android")))]
     {
         Arc::new(platform_tts::PlatformTts::default())
     }
@@ -49,7 +53,7 @@ pub fn default_synthesizer() -> Arc<dyn SpeechSynthesizer> {
     }
 }
 
-#[cfg(feature = "speech")]
+#[cfg(all(feature = "speech", not(target_os = "android")))]
 mod platform_tts {
     //! The platform voice through the `tts` crate.
 

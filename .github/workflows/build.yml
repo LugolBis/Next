@@ -323,6 +323,23 @@ jobs:
           unzip -l "$apk" | grep -qE 'lib/(x86|x86_64)/' \
             && echo "::warning::Le paquet contient une ABI d'émulateur, ce qui l'alourdit sans servir sur un téléphone."
 
+          # Android exécute `JNI_OnLoad` pendant qu'il charge libmain.so, avant la première ligne de
+          # notre code. Le nôtre n'en a pas ; s'il y en a un, une dépendance l'a apporté, et il cherche
+          # d'ordinaire une classe Java que `dx` n'empaquette pas. Celui du crate `tts` arrêtait ainsi
+          # le processus à chaque lancement, sans rien laisser dans le journal de l'application.
+          symbols="$(mktemp -d)"
+          unzip -q -o "$apk" "lib/$ANDROID_ABI/libmain.so" -d "$symbols"
+          exported="$(readelf --dyn-syms -W "$symbols/lib/$ANDROID_ABI/libmain.so")"
+          # Et l'inverse : ce que le Kotlin déclare `external` doit s'y trouver, sinon l'appel plante.
+          for native in WryActivity_create NextBackgroundService_nativeStopRequested NextSpeech_nativeFinished; do
+            grep -qw "Java_dev_dioxus_main_$native" <<< "$exported" \
+              || { echo "::error::libmain.so n'exporte pas $native, que le Kotlin appelle."; exit 1; }
+          done
+          if grep -qw 'JNI_OnLoad' <<< "$exported"; then
+            echo "::error::libmain.so exporte JNI_OnLoad : une dépendance s'exécute au chargement et peut arrêter l'application avant son premier écran."
+            exit 1
+          fi
+
           # Pages de 16 Ko. Depuis Android 15, un appareil peut utiliser des pages de 16 Ko au lieu de
           # 4 Ko, et son éditeur de liens dynamique refuse alors toute bibliothèque dont les segments
           # LOAD sont alignés plus finement. Il suffit d'une : libmain.so déclare libvosk.so en
