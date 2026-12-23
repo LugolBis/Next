@@ -8,8 +8,13 @@
 [application]
 name = "Next"
 # Used instead of the generated ones: the foreground service of type `microphone` has to be declared.
-android_manifest = "mobile/android/AndroidManifest.xml"
-android_main_activity = "mobile/android/MainActivity.kt"
+#
+# Ces deux chemins sont relatifs au Cargo.toml du paquet construit (crates/next-app/), pas à ce
+# fichier-ci : `dx` les résout avec `package_manifest_dir().join(...)`. Écrits comme s'ils partaient
+# de la racine, la construction Android s'arrête sur « Failed to locate custom AndroidManifest.xml »
+# — et uniquement là, puisque la version web n'y touche pas.
+android_manifest = "../../mobile/android/AndroidManifest.xml"
+android_main_activity = "../../mobile/android/MainActivity.kt"
 # Android 8: the oldest release the foreground service and the notification channels behave on.
 android_min_sdk_version = 26
 

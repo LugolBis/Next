@@ -190,11 +190,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cargo/bin/dx
-          key: dx-${{ runner.os }}-0.7
+          key: dx-${{ runner.os }}-0.7.12
 
+      # Version fixe, et la même dans la clé du cache : avec `^0.7`, la clé ne changeait jamais, donc
+      # le binaire mis en cache ne se renouvelait plus. `dx` annonce « dx and dioxus versions are
+      # incompatible! » parce que la bibliothèque dioxus s'arrête à 0.7.10 là où son outil va jusqu'à
+      # 0.7.12 ; le message est attendu et sans effet — la version web se construit avec.
       - name: Installer dx (Dioxus CLI)
         if: steps.dx-cache.outputs.cache-hit != 'true'
-        run: cargo install dioxus-cli --version ^0.7 --locked
+        run: cargo install dioxus-cli --version =0.7.12 --locked
 
       # libvosk par ABI : l'AAR publié sur Maven Central contient les .so, rien d'autre à compiler.
       # La reconnaissance reste entièrement locale ; c'est juste la bibliothèque qui vient de là.
@@ -332,11 +336,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cargo/bin/dx
-          key: dx-${{ runner.os }}-0.7
+          key: dx-${{ runner.os }}-0.7.12
 
+      # Version fixe, et la même dans la clé du cache : avec `^0.7`, la clé ne changeait jamais, donc
+      # le binaire mis en cache ne se renouvelait plus. `dx` annonce « dx and dioxus versions are
+      # incompatible! » parce que la bibliothèque dioxus s'arrête à 0.7.10 là où son outil va jusqu'à
+      # 0.7.12 ; le message est attendu et sans effet — la version web se construit avec.
       - name: Installer dx (Dioxus CLI)
         if: steps.dx-cache.outputs.cache-hit != 'true'
-        run: cargo install dioxus-cli --version ^0.7 --locked
+        run: cargo install dioxus-cli --version =0.7.12 --locked
 
       # Le garde-fou qui compte pour le web : tout le code doit compiler pour WebAssembly. Sans lui,
       # une dépendance qui n'existe que sur un téléphone casserait la version iOS sans prévenir.
