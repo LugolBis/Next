@@ -10,7 +10,9 @@
 //! implemented against these same traits in `next-web`.
 
 pub mod audio;
+pub mod back;
 pub mod background;
+pub mod documents;
 pub mod download;
 pub mod paths;
 pub mod permissions;
@@ -22,6 +24,7 @@ pub mod android;
 
 pub use audio::{AudioCapture, AudioFormat, AudioStream, NoAudioCapture};
 pub use background::{BackgroundSession, NoBackgroundSession};
+pub use documents::DocumentPicker;
 pub use download::{Downloader, HttpDownloader, OfflineDownloader};
 pub use paths::AppPaths;
 pub use permissions::{permission, PlatformPermissions};
@@ -36,6 +39,8 @@ pub struct Platform {
     pub background: std::sync::Arc<dyn BackgroundSession>,
     pub downloader: std::sync::Arc<dyn Downloader>,
     pub permissions: std::sync::Arc<dyn next_core::permission::PermissionChecker>,
+    /// `None` where there is no file browser to open: the app then works from its own directory.
+    pub documents: Option<std::sync::Arc<dyn DocumentPicker>>,
     pub paths: AppPaths,
 }
 
@@ -50,6 +55,7 @@ impl Platform {
             background: background::default_session(),
             downloader: download::default_downloader(),
             permissions: permissions::default_checker(),
+            documents: documents::default_document_picker(),
             paths,
         }
     }
@@ -64,6 +70,7 @@ impl Platform {
             background: Arc::new(NoBackgroundSession),
             downloader: Arc::new(OfflineDownloader),
             permissions: Arc::new(next_core::permission::AllowAll),
+            documents: None,
             paths,
         }
     }

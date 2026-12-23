@@ -14,7 +14,10 @@ use next_core::model::{Activity, MoveTarget, ServiceCall, StepRow, StepTree, Tre
 use next_core::registry::ServiceRegistry;
 use next_core::service::{DownloadableResource, ParamSpec};
 
-use crate::components::{BlockRow, Dialog, Dropdown, Pinned, TextField, Toast, TopBar};
+use crate::components::{
+    BlockRow, BlockScroll, Dialog, Dropdown, Glyph, Icon, IconButton, Menu, Pinned, TextField, Toast, Tone, TopBar,
+};
+use crate::exchange::Offer;
 use crate::nav::Nav;
 use crate::screens::downloads::{collect_checks, DownloadIssue, DownloadPrompt, DownloadStatus};
 use crate::state::AppState;
@@ -108,8 +111,17 @@ pub fn ActivityEditorScreen(activity_id: Option<String>) -> Element {
         .filter(|issue| issue.step_id.is_none())
         .cloned()
         .collect();
-    // Deep blocks make the list wider than the screen; the rows that are not blocks stay put.
-    let content_width = crate::components::block_row_width(max_depth, 320.0);
+    // Takes the place of the draft, which keeps its identifier so that navigation does not break.
+    let replace_draft = move |text: String| match serde_json::from_str::<Activity>(&text) {
+        Err(error) => message.set(Some(format!("Fichier JSON invalide : {error}"))),
+        Ok(imported) => {
+            edit(draft, issues, visible_variables, move |activity| {
+                let id = std::mem::take(&mut activity.id);
+                *activity = Activity { id, ..imported };
+            });
+            show_issues.set(false);
+        }
+    };
 
     rsx! {
         div { class: "screen",
@@ -124,216 +136,222 @@ pub fn ActivityEditorScreen(activity_id: Option<String>) -> Element {
                     }
                 },
             }
-            div { class: "blocks",
-                div { style: "min-width: {content_width}px;",
-                    Pinned {
-                        div { class: "column",
-                            TextField {
-                                label: "Nom de l'activity".to_string(),
-                                value: current.name.clone(),
-                                on_input: move |value: String| {
-                                    edit(draft, issues, visible_variables, move |activity| activity.name = value.clone())
-                                },
-                            }
-                            TextField {
-                                label: "Description (facultative)".to_string(),
-                                value: current.description.clone(),
-                                multiline: true,
-                                on_input: move |value: String| {
-                                    edit(
-                                        draft,
-                                        issues,
-                                        visible_variables,
-                                        move |activity| activity.description = value.clone(),
-                                    )
-                                },
-                            }
-                            button {
-                                class: "outlined",
-                                onclick: {
+            BlockScroll { depth: max_depth,
+                Pinned {
+                    div { class: "column",
+                        TextField {
+                            label: "Nom de l'activity".to_string(),
+                            value: current.name.clone(),
+                            on_input: move |value: String| {
+                                edit(draft, issues, visible_variables, move |activity| activity.name = value.clone())
+                            },
+                        }
+                        TextField {
+                            label: "Description (facultative)".to_string(),
+                            value: current.description.clone(),
+                            multiline: true,
+                            on_input: move |value: String| {
+                                edit(
+                                    draft,
+                                    issues,
+                                    visible_variables,
+                                    move |activity| activity.description = value.clone(),
+                                )
+                            },
+                        }
+                        button {
+                            class: "outlined",
+                            onclick: {
+                                let state = state.clone();
+                                move |_| {
                                     let state = state.clone();
-                                    move |_| {
-                                        let state = state.clone();
-                                        spawn(async move {
-                                            import_files.set(Some(crate::exchange::offered(&state).await));
-                                        });
-                                    }
-                                },
-                                "Importer depuis un fichier JSON"
-                            }
-                            div { class: "section-title", "Variables globales" }
-                            for (index , variable) in current.variables.iter().cloned().enumerate() {
-                                div { key: "{index}", class: "row",
-                                    div { class: "grow",
-                                        TextField {
-                                            label: "Nom".to_string(),
-                                            value: variable.name.clone(),
-                                            on_input: move |value: String| {
-                                                edit(
-                                                    draft,
-                                                    issues,
-                                                    visible_variables,
-                                                    move |activity| {
-                                                        if let Some(slot) = activity.variables.get_mut(index) {
-                                                            slot.name = value.clone();
-                                                        }
-                                                    },
-                                                )
-                                            },
+                                    let mut replace_draft = replace_draft;
+                                    spawn(async move {
+                                        match crate::exchange::open(&state).await {
+                                            Ok(Offer::Picked(Some(text))) => replace_draft(text),
+                                            Ok(Offer::Picked(None)) => {}
+                                            Ok(Offer::Listed(names)) => import_files.set(Some(names)),
+                                            Err(error) => message.set(Some(unreadable(&error))),
                                         }
-                                    }
-                                    div { class: "grow",
-                                        TextField {
-                                            label: "Valeur".to_string(),
-                                            value: variable.value.clone(),
-                                            on_input: move |value: String| {
-                                                edit(
-                                                    draft,
-                                                    issues,
-                                                    visible_variables,
-                                                    move |activity| {
-                                                        if let Some(slot) = activity.variables.get_mut(index) {
-                                                            slot.value = value.clone();
-                                                        }
-                                                    },
-                                                )
-                                            },
-                                        }
-                                    }
-                                    button {
-                                        class: "icon-button",
-                                        aria_label: "Supprimer la variable",
-                                        onclick: move |_| {
+                                    });
+                                }
+                            },
+                            Icon { glyph: Glyph::File }
+                            "Importer depuis un fichier JSON"
+                        }
+                        div { class: "section-title", "Variables globales" }
+                        for (index , variable) in current.variables.iter().cloned().enumerate() {
+                            div { key: "{index}", class: "row",
+                                div { class: "grow",
+                                    TextField {
+                                        label: "Nom".to_string(),
+                                        value: variable.name.clone(),
+                                        on_input: move |value: String| {
                                             edit(
                                                 draft,
                                                 issues,
                                                 visible_variables,
                                                 move |activity| {
-                                                    if index < activity.variables.len() {
-                                                        activity.variables.remove(index);
+                                                    if let Some(slot) = activity.variables.get_mut(index) {
+                                                        slot.name = value.clone();
                                                     }
                                                 },
                                             )
                                         },
-                                        "🗑"
                                     }
                                 }
-                            }
-                            button {
-                                class: "outlined",
-                                onclick: move |_| {
-                                    edit(
-                                        draft,
-                                        issues,
-                                        visible_variables,
-                                        |activity| {
-                                            let name = format!("VAR{}", activity.variables.len() + 1);
-                                            activity.variables.push(Variable::new(name, ""));
-                                        },
-                                    )
-                                },
-                                "+ Ajouter une variable"
-                            }
-                            div { class: "section-title", "Séquence de services" }
-                        }
-                    }
-                    for row in rows {
-                        match row {
-                            TreeRow::Step(step_row) => rsx! {
-                                BlockRow { key: "{step_row.step.id}", depth: step_row.depth,
-                                    StepCard {
-                                        row: step_row.clone(),
-                                        variables: visible_variables().get(&step_row.step.id).cloned().unwrap_or_default(),
-                                        issues: visible_issues
-                                            .iter()
-                                            .filter(|issue| issue.step_id.as_deref() == Some(step_row.step.id.as_str()))
-                                            .cloned()
-                                            .collect::<Vec<_>>(),
-                                        highlighted: moved_step() == Some(step_row.step.id.clone()),
-                                        collapsed: collapsed().contains(&step_row.step.id),
-                                        on_toggle: move |id: String| {
-                                            let mut set = collapsed.write();
-                                            if !set.remove(&id) {
-                                                set.insert(id);
-                                            }
-                                        },
-                                        on_change: move |updated: ServiceCall| {
-                                            let id = updated.id.clone();
+                                div { class: "grow",
+                                    TextField {
+                                        label: "Valeur".to_string(),
+                                        value: variable.value.clone(),
+                                        on_input: move |value: String| {
                                             edit(
                                                 draft,
                                                 issues,
                                                 visible_variables,
                                                 move |activity| {
-                                                    activity.steps = StepTree::update(
-                                                        &activity.steps,
-                                                        &id,
-                                                        &|_: &ServiceCall| updated.clone(),
-                                                    );
-                                                },
-                                            );
-                                        },
-                                        on_move: move |(id , delta): (String, i32)| {
-                                            move_step(draft, issues, visible_variables, moved_step, &id, delta);
-                                        },
-                                        on_move_to: move |(id , target): (String, MoveTarget)| {
-                                            move_step_to(draft, issues, visible_variables, moved_step, &id, &target);
-                                        },
-                                        on_remove: move |id: String| {
-                                            edit(
-                                                draft,
-                                                issues,
-                                                visible_variables,
-                                                move |activity| {
-                                                    activity.steps = StepTree::remove(&activity.steps, &id);
+                                                    if let Some(slot) = activity.variables.get_mut(index) {
+                                                        slot.value = value.clone();
+                                                    }
                                                 },
                                             )
                                         },
                                     }
                                 }
+                                IconButton {
+                                    glyph: Glyph::Delete,
+                                    tone: Tone::Danger,
+                                    label: "Supprimer la variable",
+                                    on_click: move |_| {
+                                        edit(
+                                            draft,
+                                            issues,
+                                            visible_variables,
+                                            move |activity| {
+                                                if index < activity.variables.len() {
+                                                    activity.variables.remove(index);
+                                                }
+                                            },
+                                        )
+                                    },
+                                }
+                            }
+                        }
+                        button {
+                            class: "outlined",
+                            onclick: move |_| {
+                                edit(
+                                    draft,
+                                    issues,
+                                    visible_variables,
+                                    |activity| {
+                                        let name = format!("VAR{}", activity.variables.len() + 1);
+                                        activity.variables.push(Variable::new(name, ""));
+                                    },
+                                )
                             },
-                            TreeRow::Slot(slot_row) => rsx! {
-                                BlockRow { key: "{slot_row.owner.id}/{slot_row.spec.name}", depth: slot_row.depth,
-                                    div { class: "column", style: "gap: 0;",
-                                        div { class: "slot-label", "{slot_row.spec.label.to_uppercase()}" }
-                                        if !slot_row.spec.description.trim().is_empty() {
-                                            div { class: "muted", "{slot_row.spec.description}" }
+                            Icon { glyph: Glyph::Plus }
+                            "Ajouter une variable"
+                        }
+                        div { class: "section-title", "Séquence de services" }
+                    }
+                }
+                for row in rows {
+                    match row {
+                        TreeRow::Step(step_row) => rsx! {
+                            BlockRow { key: "{step_row.step.id}", depth: step_row.depth,
+                                StepCard {
+                                    row: step_row.clone(),
+                                    variables: visible_variables().get(&step_row.step.id).cloned().unwrap_or_default(),
+                                    issues: visible_issues
+                                        .iter()
+                                        .filter(|issue| issue.step_id.as_deref() == Some(step_row.step.id.as_str()))
+                                        .cloned()
+                                        .collect::<Vec<_>>(),
+                                    highlighted: moved_step() == Some(step_row.step.id.clone()),
+                                    collapsed: collapsed().contains(&step_row.step.id),
+                                    on_toggle: move |id: String| {
+                                        let mut set = collapsed.write();
+                                        if !set.remove(&id) {
+                                            set.insert(id);
                                         }
+                                    },
+                                    on_change: move |updated: ServiceCall| {
+                                        let id = updated.id.clone();
+                                        edit(
+                                            draft,
+                                            issues,
+                                            visible_variables,
+                                            move |activity| {
+                                                activity.steps = StepTree::update(
+                                                    &activity.steps,
+                                                    &id,
+                                                    &|_: &ServiceCall| updated.clone(),
+                                                );
+                                            },
+                                        );
+                                    },
+                                    on_move: move |(id , delta): (String, i32)| {
+                                        move_step(draft, issues, visible_variables, moved_step, &id, delta);
+                                    },
+                                    on_move_to: move |(id , target): (String, MoveTarget)| {
+                                        move_step_to(draft, issues, visible_variables, moved_step, &id, &target);
+                                    },
+                                    on_remove: move |id: String| {
+                                        edit(
+                                            draft,
+                                            issues,
+                                            visible_variables,
+                                            move |activity| {
+                                                activity.steps = StepTree::remove(&activity.steps, &id);
+                                            },
+                                        )
+                                    },
+                                }
+                            }
+                        },
+                        TreeRow::Slot(slot_row) => rsx! {
+                            BlockRow { key: "{slot_row.owner.id}/{slot_row.spec.name}", depth: slot_row.depth,
+                                div { class: "column", style: "gap: 0;",
+                                    div { class: "slot-label", "{slot_row.spec.label.to_uppercase()}" }
+                                    if !slot_row.spec.description.trim().is_empty() {
+                                        div { class: "muted", "{slot_row.spec.description}" }
                                     }
                                 }
-                            },
-                            TreeRow::Add(add_row) => rsx! {
-                                BlockRow {
-                                    key: "{add_row.parent_id.clone().unwrap_or_default()}/{add_row.slot.clone().unwrap_or_default()}/add",
-                                    depth: add_row.depth,
-                                    AddStepButton {
-                                        parent_id: add_row.parent_id.clone(),
-                                        slot: add_row.slot.clone(),
-                                        on_add: move |(parent, slot, service_id): (Option<String>, Option<String>, String)| {
-                                            edit(
-                                                draft,
-                                                issues,
-                                                visible_variables,
-                                                move |activity| {
-                                                    activity.steps = StepTree::append(
-                                                        &activity.steps,
-                                                        parent.as_deref(),
-                                                        slot.as_deref(),
-                                                        ServiceCall::new(service_id.clone()),
-                                                    );
-                                                },
-                                            )
-                                        },
-                                    }
+                            }
+                        },
+                        TreeRow::Add(add_row) => rsx! {
+                            BlockRow {
+                                key: "{add_row.parent_id.clone().unwrap_or_default()}/{add_row.slot.clone().unwrap_or_default()}/add",
+                                depth: add_row.depth,
+                                AddStepButton {
+                                    parent_id: add_row.parent_id.clone(),
+                                    slot: add_row.slot.clone(),
+                                    on_add: move |(parent, slot, service_id): (Option<String>, Option<String>, String)| {
+                                        edit(
+                                            draft,
+                                            issues,
+                                            visible_variables,
+                                            move |activity| {
+                                                activity.steps = StepTree::append(
+                                                    &activity.steps,
+                                                    parent.as_deref(),
+                                                    slot.as_deref(),
+                                                    ServiceCall::new(service_id.clone()),
+                                                );
+                                            },
+                                        )
+                                    },
                                 }
-                            },
-                        }
+                            }
+                        },
                     }
-                    if !global_issues.is_empty() {
-                        Pinned {
-                            div { class: "column", style: "gap: 0.25rem; padding-top: 0.75rem;",
-                                for (index , issue) in global_issues.into_iter().enumerate() {
-                                    IssueText { key: "{index}", issue: issue.clone() }
-                                }
+                }
+                if !global_issues.is_empty() {
+                    Pinned {
+                        div { class: "column", style: "gap: 0.25rem; padding-top: 0.75rem;",
+                            for (index , issue) in global_issues.into_iter().enumerate() {
+                                IssueText { key: "{index}", issue: issue.clone() }
                             }
                         }
                     }
@@ -349,30 +367,11 @@ pub fn ActivityEditorScreen(activity_id: Option<String>) -> Element {
                         move |name: String| {
                             import_files.set(None);
                             let state = state.clone();
+                            let mut replace_draft = replace_draft;
                             spawn(async move {
                                 match crate::exchange::load(&state, &name).await {
-                                    Err(error) => {
-                                        message.set(Some(format!("Impossible de lire le fichier sélectionné. ({error})")));
-                                    }
-                                    Ok(text) => {
-                                        match serde_json::from_str::<Activity>(&text) {
-                                            Err(error) => message.set(Some(format!("Fichier JSON invalide : {error}"))),
-                                            Ok(imported) => {
-                                                // The draft keeps its identifier, so navigation does not break.
-                                                edit(
-                                                    draft,
-                                                    issues,
-                                                    visible_variables,
-                                                    move |activity| {
-                                                        let id = activity.id.clone();
-                                                        *activity = imported.clone();
-                                                        activity.id = id;
-                                                    },
-                                                );
-                                                show_issues.set(false);
-                                            }
-                                        }
-                                    }
+                                    Ok(text) => replace_draft(text),
+                                    Err(error) => message.set(Some(unreadable(&error))),
                                 }
                             });
                         }
@@ -452,6 +451,11 @@ pub fn ActivityEditorScreen(activity_id: Option<String>) -> Element {
             None => rsx! {},
         }
     }
+}
+
+/// Why a file could not be imported.
+fn unreadable(error: &str) -> String {
+    format!("Impossible de lire le fichier sélectionné. ({error})")
 }
 
 /// Recomputes what depends on the draft: the issues and the variables visible before each step.
@@ -734,7 +738,7 @@ fn DownloadDialog(
                             }
                         },
                         DownloadStatus::Done => rsx! {
-                            div { class: "accent", "✓ Installé" }
+                            div { class: "accent with-icon", Icon { glyph: Glyph::Check } "Installé" }
                         },
                         DownloadStatus::Scheduled => rsx! {
                             div { class: "muted",
@@ -827,10 +831,11 @@ fn AddStepButton(
                         }
                     }
                 },
-                "+ {label}"
+                Icon { glyph: Glyph::Plus }
+                "{label}"
             }
             if open() {
-                div { class: "menu",
+                Menu { on_close: move |_| open.set(false),
                     for (id , name , description) in draft_services.iter().map(|(id, name, description)| {
                         (id.clone(), name.clone(), description.clone())
                     })
@@ -950,15 +955,15 @@ fn StepCard(
 
     rsx! {
         div { class: "{container}",
-            div { class: "row",
-                button {
-                    class: "icon-button",
-                    aria_label: if collapsed { "Développer l'étape" } else { "Réduire l'étape" },
-                    onclick: {
+            div { class: "step-head",
+                IconButton {
+                    glyph: Glyph::Chevron,
+                    folded: collapsed,
+                    label: if collapsed { "Développer l'étape" } else { "Réduire l'étape" },
+                    on_click: {
                         let id = step.id.clone();
                         move |_| on_toggle.call(id.clone())
                     },
-                    if collapsed { "›" } else { "⌄" }
                 }
                 div {
                     class: "grow",
@@ -971,35 +976,34 @@ fn StepCard(
                         div { class: "muted", "{service_name}" }
                     }
                 }
-                button {
-                    class: "icon-button",
-                    aria_label: "Monter",
-                    disabled: row.index_in_slot == 0,
-                    onclick: {
-                        let id = step.id.clone();
-                        move |_| on_move.call((id.clone(), -1))
-                    },
-                    "↑"
-                }
-                button {
-                    class: "icon-button",
-                    aria_label: "Descendre",
-                    disabled: row.index_in_slot + 1 >= row.sibling_count,
-                    onclick: {
-                        let id = step.id.clone();
-                        move |_| on_move.call((id.clone(), 1))
-                    },
-                    "↓"
+                div { class: "mover",
+                    IconButton {
+                        glyph: Glyph::Up,
+                        label: "Monter",
+                        disabled: row.index_in_slot == 0,
+                        on_click: {
+                            let id = step.id.clone();
+                            move |_| on_move.call((id.clone(), -1))
+                        },
+                    }
+                    IconButton {
+                        glyph: Glyph::Down,
+                        label: "Descendre",
+                        disabled: row.index_in_slot + 1 >= row.sibling_count,
+                        on_click: {
+                            let id = step.id.clone();
+                            move |_| on_move.call((id.clone(), 1))
+                        },
+                    }
                 }
                 div { class: "menu-anchor",
-                    button {
-                        class: "icon-button",
-                        aria_label: "Plus d'actions",
-                        onclick: move |_| menu_open.toggle(),
-                        "⋮"
+                    IconButton {
+                        glyph: Glyph::More,
+                        label: "Plus d'actions",
+                        on_click: move |_| menu_open.toggle(),
                     }
                     if menu_open() {
-                        div { class: "menu",
+                        Menu { on_close: move |_| menu_open.set(false),
                             if targets.is_empty() {
                                 button { disabled: true, "Aucun autre emplacement" }
                             }
@@ -1020,14 +1024,14 @@ fn StepCard(
                         }
                     }
                 }
-                button {
-                    class: "icon-button",
-                    aria_label: "Supprimer",
-                    onclick: {
+                IconButton {
+                    glyph: Glyph::Delete,
+                    tone: Tone::Danger,
+                    label: "Supprimer",
+                    on_click: {
                         let id = step.id.clone();
                         move |_| on_remove.call(id.clone())
                     },
-                    "🗑"
                 }
             }
             // Errors stay visible even collapsed.

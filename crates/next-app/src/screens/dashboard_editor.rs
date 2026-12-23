@@ -5,7 +5,7 @@ use next_core::bi::recorded_variables;
 use next_core::bi::DashboardValidator;
 use next_core::model::{Activity, ChartKind, Dashboard, Widget, WidgetType};
 
-use crate::components::{Dropdown, TextField, TopBar};
+use crate::components::{Dropdown, Glyph, Icon, IconButton, Menu, TextField, Tone, TopBar};
 use crate::nav::Nav;
 use crate::state::AppState;
 
@@ -164,9 +164,12 @@ pub fn DashboardEditorScreen(dashboard_id: Option<String>) -> Element {
                     }
                 }
                 div { class: "menu-anchor",
-                    button { class: "filled", onclick: move |_| add_open.toggle(), "+ Ajouter une métrique" }
+                    button { class: "filled", onclick: move |_| add_open.toggle(),
+                        Icon { glyph: Glyph::Plus }
+                        "Ajouter une métrique"
+                    }
                     if add_open() {
-                        div { class: "menu",
+                        Menu { on_close: move |_| add_open.set(false),
                             for widget_type in WidgetType::ALL {
                                 button {
                                     key: "{widget_type:?}",
@@ -205,11 +208,11 @@ fn WidgetEditor(
         div { class: "card column",
             div { class: "row",
                 div { class: "subtitle grow", "{kind.label()}" }
-                button {
-                    class: "icon-button",
-                    aria_label: "Supprimer la métrique",
-                    onclick: move |_| on_remove.call(()),
-                    "🗑"
+                IconButton {
+                    glyph: Glyph::Delete,
+                    tone: Tone::Danger,
+                    label: "Supprimer la métrique",
+                    on_click: move |_| on_remove.call(()),
                 }
             }
             TextField {

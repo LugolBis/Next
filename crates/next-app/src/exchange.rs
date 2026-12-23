@@ -1,8 +1,10 @@
 //! Handing a JSON document to the user, and getting one back.
 //!
-//! On a phone or a computer this is the app's own data directory: the export writes a file there and
-//! names it, the import lists what is in there. On Android that directory is reachable over USB, which
-//! is what makes the exported file worth something.
+//! On Android the system's own file browser does both: the user picks any folder to export to and any file
+//! to import, wherever it is on the device.
+//!
+//! On a computer, which only ever runs Next to try it out, this is the app's own data directory: the
+//! export writes a file there and names it, the import lists what is in there.
 //!
 //! In a browser there is no such directory. An export is a download — the file lands wherever the
 //! browser puts downloads, and on iOS that is the Files app — and the app also keeps a copy in the
@@ -11,32 +13,54 @@
 
 use crate::AppState;
 
-/// Writes `text` where the user will find it, and says where that was.
-pub async fn save(state: &AppState, name: &str, text: String) -> Result<String, String> {
+/// What the user can import.
+pub enum Offer {
+    /// The text of the file they just picked, or `None` when they gave up.
+    Picked(Option<String>),
+    /// Nothing to browse files with: the names of the documents the app can open, newest first, to be
+    /// read with [`load`].
+    Listed(Vec<String>),
+}
+
+/// Writes `text` where the user will find it, and says where that was: `None` when they gave up.
+pub async fn save(state: &AppState, name: &str, text: String) -> Result<Option<String>, String> {
+    if let Some(picker) = state.documents() {
+        return picker.save(name, &text).await.map_err(|error| error.to_string());
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
         let file = state.paths().root().join(name);
         match tokio::fs::write(&file, text).await {
-            Ok(()) => Ok(file.display().to_string()),
+            Ok(()) => Ok(Some(file.display().to_string())),
             Err(error) => Err(error.to_string()),
         }
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = state;
         // The copy first: the download may be refused, and a backup the app can still restore from is
         // worth more than one the user has to go and find.
         let kept = next_web::files::keep_backup(name, &text);
         next_web::files::offer_download(name, &text)?;
         match kept {
-            Ok(()) => Ok(format!("{name} (téléchargé, et gardé dans ce navigateur)")),
-            Err(error) => Ok(format!("{name} (téléchargé ; {error})")),
+            Ok(()) => Ok(Some(format!("{name} (téléchargé, et gardé dans ce navigateur)"))),
+            Err(error) => Ok(Some(format!("{name} (téléchargé ; {error})"))),
         }
     }
 }
 
-/// The documents the app can open again, newest first.
-pub async fn offered(state: &AppState) -> Vec<String> {
+/// Asks the user for a document, or says which ones there are to choose from.
+pub async fn open(state: &AppState) -> Result<Offer, String> {
+    match state.documents() {
+        Some(picker) => picker
+            .open()
+            .await
+            .map(Offer::Picked)
+            .map_err(|error| error.to_string()),
+        None => Ok(Offer::Listed(listed(state).await)),
+    }
+}
+
+async fn listed(state: &AppState) -> Vec<String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let mut names = Vec::new();
@@ -60,7 +84,7 @@ pub async fn offered(state: &AppState) -> Vec<String> {
     }
 }
 
-/// Reads one of them back.
+/// Reads one of the [`Offer::Listed`] documents.
 pub async fn load(state: &AppState, name: &str) -> Result<String, String> {
     #[cfg(not(target_arch = "wasm32"))]
     {

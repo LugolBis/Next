@@ -17,6 +17,31 @@ pub fn block_row_width(depth: usize, available: f64) -> f64 {
     available.max(indented)
 }
 
+/// Keeps the bar of a [`BlockScroll`] in step with what it scrolls.
+const SCROLL_BAR: &str = include_str!("../../assets/scroll-bar.js");
+
+/// The list of blocks: it scrolls both ways, with a bar at the bottom of the screen for the sideways
+/// part. `depth` is that of its deepest row, which is what may make it wider than the screen.
+///
+/// The bar is drawn here because a phone's own shows only while the finger moves, says nothing before
+/// that, and cannot be grabbed. Following the scroll is left to a script in the page: on Android every
+/// event sent to Rust crosses over to another thread and back, and the bar would trail the finger.
+#[component]
+pub fn BlockScroll(depth: usize, children: Element) -> Element {
+    // The rows' own minimum; the stylesheet stretches them to the screen when it is wider.
+    let width = block_row_width(depth, MIN_CARD_WIDTH_PX);
+    rsx! {
+        div { class: "blocks-frame", onmounted: move |_| { document::eval(SCROLL_BAR); },
+            div { class: "blocks",
+                div { class: "blocks-content", style: "min-width: {width}px;", {children} }
+            }
+            div { class: "scroll-bar", aria_hidden: "true", hidden: true,
+                div { class: "thumb" }
+            }
+        }
+    }
+}
+
 /// One row of the block list: the coloured rails on the left, the content offset to their right.
 #[component]
 pub fn BlockRow(depth: usize, children: Element) -> Element {

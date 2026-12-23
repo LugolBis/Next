@@ -73,6 +73,18 @@ fn Root() -> Element {
 #[component]
 fn Shell(state: AppState) -> Element {
     use_context_provider(|| state);
-    use_context_provider(nav::Nav::new);
+    let mut nav = use_context_provider(nav::Nav::new);
+    // The phone's back button is heard on Android's own thread; the screens are only touched from here.
+    use_future(move || async move {
+        let (sender, mut presses) = tokio::sync::mpsc::unbounded_channel::<()>();
+        next_platform::back::on_back_pressed(std::sync::Arc::new(move || {
+            let _ = sender.send(());
+        }));
+        while presses.recv().await.is_some() {
+            if !nav.back() {
+                next_platform::back::leave_app();
+            }
+        }
+    });
     rsx! { screens::Screen {} }
 }

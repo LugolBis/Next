@@ -2,7 +2,9 @@
 
 use dioxus::prelude::*;
 
-/// A modal dialog. Tapping outside calls `on_dismiss`, like the back gesture used to.
+use crate::nav::use_back;
+
+/// A modal dialog. Tapping outside calls `on_dismiss`, and so does going back.
 #[component]
 pub fn Dialog(
     title: String,
@@ -11,14 +13,17 @@ pub fn Dialog(
     children: Element,
     actions: Element,
 ) -> Element {
+    // One that cannot be dismissed still holds the page behind it: going back does nothing.
+    let dismiss = move || {
+        if dismissible {
+            on_dismiss.call(());
+        }
+    };
+    use_back(dismiss);
     rsx! {
         div {
             class: "scrim",
-            onclick: move |_| {
-                if dismissible {
-                    on_dismiss.call(());
-                }
-            },
+            onclick: move |_| dismiss(),
             div { class: "dialog", onclick: move |event| event.stop_propagation(),
                 h2 { "{title}" }
                 div { class: "content", {children} }
