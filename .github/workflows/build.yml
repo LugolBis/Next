@@ -39,7 +39,10 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # On annule volontiers un build de branche dépassé, jamais un build de `main` ni de tag : celui-là
+  # met la version web en ligne et publie la release, et l'interrompre à mi-chemin laisse le site sur
+  # la version précédente sans que rien ne le dise.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v') }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -164,7 +167,14 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      # La v3 installe par défaut le paquet « tools », retiré du SDK depuis des années : avec les
+      # cmdline-tools actuels (16.0) elle échoue donc systématiquement, sur « Failed to find package
+      # 'tools' ». La v4 a corrigé ce défaut ; on l'écrit quand même en toutes lettres, pour ne plus
+      # dépendre de ce qu'il vaudra demain. Le reste du SDK est installé à l'étape suivante, avec des
+      # versions choisies.
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
       - name: Installer le NDK et les build-tools
         run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
