@@ -272,7 +272,7 @@ Everything Next records is yours and stays on your device: the activities, the d
 |---|---|
 | The identifier, `com.next.app` | `[bundle] identifier` in `Dioxus.toml`. A different one is a different app, installed beside the old one. |
 | The signing key | Android refuses to install a build signed with another key over an existing one; the only way through is an uninstall, which erases the data. |
-| The direction of `versionCode` | It only ever increases; Android refuses to go backwards. |
+| The `versionCode` | `dx` writes `1` into the Gradle file it generates and offers no setting for it, so every build carries the same number. An update still installs - Android refuses a *lower* code, not an equal one - but it will not stop you from installing an older APK over a newer one. The file name is what tells them apart. |
 
 The web app has one equivalent rule, and it is the address: **the data belongs to the site**. Served from another domain, or another path, the browser sees a different site with empty storage. Export a backup before moving the page.
 
@@ -474,12 +474,16 @@ Everything lives in [`.github/workflows/build.yml`](.github/workflows/build.yml)
 |---|---|---|
 | **Vérifications** | every push and PR | `cargo fmt --check`, `cargo clippy -D warnings`, the whole test suite, and the persistence guard rails (no destructive migration, identifier unchanged, backup still declared) |
 | **Documentation** | push to `main` | Regenerates the skill from `next-catalog` and commits it if it moved |
-| **Android** | every push and PR | Fetches the NDK and `libvosk`, builds the APK with `dx`, signs it, then **verifies** the identifier, the `versionCode` and the certificate fingerprint |
+| **Android** | every push and PR | Fetches the NDK and `libvosk`, builds the APK with `dx`, signs it, then **verifies** the identifier, the version, the minimum Android release and the certificate fingerprint |
 | **Web** | every push and PR | Lints the whole workspace for `wasm32`, builds the page with `dx`, folds in the manifest, the icons and the service worker, then **verifies** that the page carries them |
 | **Mise en ligne** | push to `main`, tags | Publishes that page to GitHub Pages - which is the iPhone "install" |
 | **Release** | tag `vX.Y.Z` | Attaches the signed APK, and the page as a zip for self-hosting, to a GitHub Release |
 
-`versionName` comes from the tag (`v1.2.0` → `1.2.0`), or from the workspace version plus `-dev.<run>`; `versionCode` is the workflow run number, so it only ever increases.
+The version the package carries is the workspace version in `Cargo.toml`, since that is what `dx` writes
+into the Gradle file; a tag that disagrees with it stops the build rather than ship an APK announcing
+something else. The file name carries more: `Next-1.2.0.apk` for a tag, `Next-1.2.0-dev.<run>.apk`
+otherwise, which is how two builds of the same version are told apart. `versionCode` stays at `1` - see
+the table above.
 
 ### Fork checklist
 

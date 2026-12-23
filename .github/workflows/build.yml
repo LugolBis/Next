@@ -235,17 +235,28 @@ jobs:
             echo "${targets[$abi]}=-L $dir" >> "$GITHUB_ENV"
           done
 
-      - name: Inscrire la version dans le manifeste
+      # Le paquet tient ses deux numéros du build.gradle.kts que `dx` génère, et non du manifeste, que
+      # Gradle ignore sur ce point : le versionName est la version du workspace, le versionCode vaut 1
+      # — codé en dur dans son gabarit, sans réglage pour l'en sortir. Les réécrire dans le manifeste
+      # ne changeait donc rien au paquet. Reste ce qui est vraiment à tenir : qu'un tag n'annonce pas
+      # une version que Cargo.toml ne porte pas, puisque c'est Cargo.toml que l'APK affichera.
+      - name: Déterminer la version
         run: |
+          CRATE_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          [ -n "$CRATE_VERSION" ] || { echo "::error file=Cargo.toml::version introuvable."; exit 1; }
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            VERSION_NAME="${GITHUB_REF_NAME#v}"
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VERSION" != "$CRATE_VERSION" ]; then
+              echo "::error file=Cargo.toml::Le tag v${TAG_VERSION} et la version du workspace (${CRATE_VERSION}) divergent : l'APK afficherait ${CRATE_VERSION}. Mettez Cargo.toml à jour avant de taguer."
+              exit 1
+            fi
+            VERSION_NAME="$TAG_VERSION"
           else
-            VERSION_NAME="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-dev.${VERSION_CODE}"
+            VERSION_NAME="${CRATE_VERSION}-dev.${VERSION_CODE}"
           fi
+          echo "CRATE_VERSION=$CRATE_VERSION" >> "$GITHUB_ENV"
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
-          sed -i "s/android:versionCode=\"[^\"]*\"/android:versionCode=\"${VERSION_CODE}\"/" mobile/android/AndroidManifest.xml
-          sed -i "s/android:versionName=\"[^\"]*\"/android:versionName=\"${VERSION_NAME}\"/" mobile/android/AndroidManifest.xml
-          grep -E 'android:version' mobile/android/AndroidManifest.xml
+          echo "paquet : ${CRATE_VERSION} · fichier : Next-${VERSION_NAME}.apk"
 
       # La clé de signature. Sans secret, l'APK est signé par une clé jetable : il s'installe, mais il
       # ne peut PAS remplacer une version déjà installée, donc il n'est publié nulle part.
@@ -297,13 +308,18 @@ jobs:
           echo "$badging" | head -3
           echo "$badging" | grep -q "package: name='$APP_ID'" \
             || { echo "::error::L'APK ne porte pas l'identifiant $APP_ID : il s'installerait à côté de l'application existante."; exit 1; }
-          echo "$badging" | grep -q "versionCode='${VERSION_CODE}'" \
-            || { echo "::error::versionCode absent ou différent de ${VERSION_CODE} : Android refuserait la mise à jour."; exit 1; }
+          echo "$badging" | grep -q "versionName='${CRATE_VERSION}'" \
+            || { echo "::error::L'APK n'affiche pas la version du workspace (${CRATE_VERSION})."; exit 1; }
+          # Le niveau minimal décide de ce sur quoi l'application accepte de s'installer, et le service
+          # d'avant-plan de type `microphone` n'existe pas avant Android 8.
+          echo "$badging" | grep -q "minSdkVersion:'26'" \
+            || { echo "::error file=Dioxus.toml::minSdk doit rester 26 ([android] min_sdk) : plus bas, l'application s'installe sur un Android qui ne sait pas tenir l'écoute écran éteint."; exit 1; }
           {
             echo "### APK Android"
             echo ""
             echo "- Identifiant : \`$APP_ID\`"
-            echo "- versionCode : \`${VERSION_CODE}\` · versionName : \`${VERSION_NAME}\`"
+            echo "- Version du paquet : \`${CRATE_VERSION}\` · fichier : \`Next-${VERSION_NAME}.apk\`"
+            echo "- versionCode : \`1\` — \`dx\` le fixe et n'expose aucun réglage. Une mise à jour s'installe quand même (même identifiant, même clé, numéro égal et non inférieur), mais Android ne refusera pas un APK plus ancien : fiez-vous au nom du fichier."
             echo "- Empreinte du certificat (doit être la MÊME à chaque version, sinon les données sont perdues) :"
             echo ""
             echo '```'

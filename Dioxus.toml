@@ -32,6 +32,12 @@ audio = true
 
 [android]
 foreground_service_types = ["microphone"]
+# Deux clés différentes, deux rôles. `application.android_min_sdk_version` ne sert qu'à compiler le
+# code natif (c'est le niveau d'API passé au compilateur du NDK) ; c'est `min_sdk` que `dx` écrit dans
+# le build.gradle.kts, et donc ce que le paquet déclare. Sans elle, l'APK annonçait `minSdkVersion 24`
+# : installable sur Android 7, où le service d'avant-plan de type `microphone` et les canaux de
+# notification n'existent pas — l'application se serait installée pour planter à la première écoute.
+min_sdk = 26
 
 # The page `dx` builds. `base_path` is the path the site is served under: GitHub Pages puts a project
 # site at /<repository>/, so this has to match the repository's name — and has to be removed for a
