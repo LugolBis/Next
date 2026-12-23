@@ -159,7 +159,14 @@ jobs:
     timeout-minutes: 90
     needs: checks
     env:
-      # Un versionCode qui ne recule jamais : Android refuse d'installer une version antérieure.
+      # L'architecture des téléphones Android. Sans cible explicite, `dx` construit pour x86_64, qui
+      # n'existe que sur les émulateurs : le paquet ne s'installe alors sur aucun appareil réel. Pour
+      # couvrir aussi les vieux téléphones 32 bits, il faudrait une seconde passe en
+      # armv7-linux-androideabi / armeabi-v7a, au prix d'une compilation Rust de plus.
+      ANDROID_TARGET: aarch64-linux-android
+      ANDROID_ABI: arm64-v8a
+      # Le numéro de la série, qui sert à nommer le fichier (le versionCode du paquet, lui, est fixé
+      # par `dx` ; voir l'étape « Déterminer la version »).
       VERSION_CODE: ${{ github.run_number }}
       RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == true }}
     steps:
@@ -275,10 +282,42 @@ jobs:
 
       - name: Construire l'APK
         run: |
-          args=(bundle --package next-app --platform android --features mobile,device --package-types apk)
+          args=(bundle --package next-app --platform android --features mobile,device
+                --package-types apk --target "$ANDROID_TARGET")
           if [ "$RELEASE" = "true" ]; then args+=(--release); fi
           dx "${args[@]}"
-          find target -name '*.apk' -print
+
+      # `libmain.so` est lié dynamiquement à libvosk — `readelf -d` y montre `NEEDED libvosk.so`. Sans
+      # ce fichier dans le paquet, l'application ne s'ouvre pas du tout : l'éditeur de liens dynamique
+      # abandonne avant le premier écran. Or `dx` ne dépose dans jniLibs que ce qu'il a lui-même
+      # construit, et libvosk vient d'un AAR. On l'y met donc, et on rejoue l'assemblage : `dx` ne vide
+      # jamais ce dossier, et cette seconde passe ne recompile rien — elle refait l'APK.
+      - name: Ajouter libvosk au paquet
+        run: |
+          jni="$(find target/dx -type d -path "*/app/src/main/jniLibs/$ANDROID_ABI" -print -quit)"
+          [ -n "$jni" ] || { echo "::error::jniLibs/$ANDROID_ABI introuvable : la construction n'a pas produit l'arborescence attendue."; exit 1; }
+          cp "$GITHUB_WORKSPACE/target/vosk/$ANDROID_ABI/libvosk.so" "$jni/"
+          args=(bundle --package next-app --platform android --features mobile,device
+                --package-types apk --target "$ANDROID_TARGET")
+          if [ "$RELEASE" = "true" ]; then args+=(--release); fi
+          dx "${args[@]}"
+
+      # Ce que contient le paquet décide s'il s'installe et s'il démarre ; rien d'autre dans la chaîne
+      # ne le regarde. Le premier APK que cette pipeline a signé portait la seule ABI x86_64 et pas de
+      # libvosk : vert de bout en bout, et inutilisable.
+      - name: Vérifier le contenu du paquet
+        run: |
+          apk="$(find target -name '*.apk' -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)"
+          [ -n "$apk" ] || { echo "::error::aucun APK produit."; exit 1; }
+          echo "APK_BUILT=$apk" >> "$GITHUB_ENV"
+          echo "ABI empaquetées :"; unzip -l "$apk" | grep -oE 'lib/[^/]+/' | sort -u
+          for lib in libmain.so libvosk.so; do
+            unzip -l "$apk" | grep -q "lib/$ANDROID_ABI/$lib" \
+              || { echo "::error::$lib absent de lib/$ANDROID_ABI : l'application ne démarrerait pas."; exit 1; }
+          done
+          unzip -l "$apk" | grep -qE 'lib/(x86|x86_64)/' \
+            && echo "::warning::Le paquet contient une ABI d'émulateur, ce qui l'alourdit sans servir sur un téléphone."
+          echo "contenu natif conforme : $apk"
 
       - name: Signer et nommer les paquets
         if: env.SIGNED == 'true'
@@ -288,14 +327,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           mkdir -p dist
-          for apk in $(find target -name '*.apk'); do
-            zipalign -p -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
-            apksigner sign \
-              --ks "$KEYSTORE_FILE" --ks-pass "pass:$KEYSTORE_PASSWORD" \
-              --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" \
-              --out "dist/Next-${VERSION_NAME}.apk" "$RUNNER_TEMP/aligned.apk"
-            break
-          done
+          zipalign -p -f 4 "$APK_BUILT" "$RUNNER_TEMP/aligned.apk"
+          apksigner sign \
+            --ks "$KEYSTORE_FILE" --ks-pass "pass:$KEYSTORE_PASSWORD" \
+            --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" \
+            --out "dist/Next-${VERSION_NAME}.apk" "$RUNNER_TEMP/aligned.apk"
           ls -l dist
 
       # La vérification qui compte : l'APK porte bien l'identifiant attendu, un versionCode qui avance,

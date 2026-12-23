@@ -77,6 +77,10 @@ The full, always-current catalogue - parameters, types, defaults, slots, permiss
 
 **Sideload it on Android**
 
+The APK is built for **arm64 (`arm64-v8a`)**, which is every Android phone sold for years now. A 32-bit
+device will refuse to install it; building for `armeabi-v7a` as well is a second line in the workflow
+and a second Rust compilation, so it is not done until someone needs it.
+
 1. Download the `.apk` on your phone (or copy it over).
 2. Allow *Install unknown apps* for your browser / file manager when Android asks.
 3. Open the APK and tap **Install** - or, from a computer: `adb install -r Next-<version>.apk`.
@@ -514,6 +518,8 @@ There is a step-by-step version of all this, with the exact values to paste, in 
 - **Your services ride the existing pipeline.** Tests under `crates/*/tests` run on every push; no workflow change needed.
 - **Database guard rails - keep them.** The build fails if `database.rs` grows a `DROP TABLE` or a `DELETE FROM`, and a test fails if the schema version moves without a migration. Both exist so that an update never starts from an empty database.
 - **`libvosk` is fetched, not vendored.** The Android job takes it from the published AAR on Maven Central (`VOSK_ANDROID_VERSION`). Recognition itself never leaves the phone - only the build downloads anything. The web app links no such library: there, the browser recognizes.
+- **The APK is checked for what it contains, not only for what it says.** `libmain.so` is linked against libvosk (`readelf -d` shows `NEEDED libvosk.so`), and `dx` only puts into `jniLibs` what it built itself - so the workflow copies libvosk in and assembles a second time, then refuses to ship a package that lacks either library, or that carries the wrong ABI. The first APK this pipeline ever signed had neither: x86_64 only, no libvosk. Green from end to end, and unable to install or to start.
+- **Gradle assembles the debug variant.** `dx` only reaches `assembleRelease` when the signing keys sit in `Dioxus.toml`, which would mean committing them; the workflow signs the package itself afterwards instead, with the key held in the repository secrets. The Rust is still compiled in release mode for a tag - but the package is marked debuggable, so anyone with `adb` on the phone can read inside the app. For a personal sideloaded build that is the same exposure as `allowBackup`; it is worth knowing before handing the APK to someone else.
 - **Foreground-service type.** A service of yours needing something other than `microphone` is a manifest change, not a CI one - but it is the first thing to check if a background run is refused on Android 14+.
 - **The WebAssembly lint is the guard rail for iOS.** `cargo clippy --target wasm32-unknown-unknown` runs on every push, so a dependency that only exists on a phone - SQLite, Tokio's threads, the file system - breaks the build at once instead of breaking Safari silently.
 - **A green web job is not a working web app.** It says the Rust compiles, the page is built and the manifest, the icons and the service worker are in it. Whether Safari behaves is a different question, and nothing here has yet been opened on a real iPhone.
