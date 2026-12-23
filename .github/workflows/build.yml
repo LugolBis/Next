@@ -50,7 +50,11 @@ env:
   # reste installée à côté, avec ses données, hors d'atteinte.
   APP_ID: com.next.app
   # La bibliothèque de reconnaissance hors-ligne (Apache-2.0), publiée sur Maven Central.
-  VOSK_ANDROID_VERSION: "0.3.47"
+  # 0.3.47 livrait un libvosk.so aligné sur 4 Ko. Un téléphone dont le noyau utilise des pages de
+  # 16 Ko — Android 15 et au-delà — refuse de charger une telle bibliothèque, et comme libmain.so la
+  # déclare en `NEEDED`, c'est l'application entière qui ne se lançait pas. 0.3.75 est aligné sur
+  # 16 Ko pour arm64 et expose les 36 symboles de 0.3.47 plus cinq autres.
+  VOSK_ANDROID_VERSION: "0.3.75"
 
 jobs:
   # ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -240,6 +244,15 @@ jobs:
           )
           for abi in "${!targets[@]}"; do
             [ -f "aar/jni/$abi/libvosk.so" ] || { echo "::error::libvosk.so absent pour $abi dans l'AAR."; exit 1; }
+            # Sur arm64, la seule ABI qu'on publie, l'alignement doit être de 16 Ko.
+            if [ "$abi" = "arm64-v8a" ]; then
+              align="$(readelf -lW "aar/jni/$abi/libvosk.so" | awk '/LOAD/ {print $NF}' | sort -u)"
+              [ "$align" = "0x4000" ] || {
+                echo "::error::libvosk.so ($abi) est aligné sur $align, pas 0x4000 :"
+                echo "::error::un appareil à pages de 16 Ko refuserait de le charger."
+                exit 1
+              }
+            fi
             dir="$GITHUB_WORKSPACE/target/vosk/$abi"
             mkdir -p "$dir"
             cp "aar/jni/$abi/libvosk.so" "$dir/"
@@ -309,6 +322,27 @@ jobs:
           done
           unzip -l "$apk" | grep -qE 'lib/(x86|x86_64)/' \
             && echo "::warning::Le paquet contient une ABI d'émulateur, ce qui l'alourdit sans servir sur un téléphone."
+
+          # Pages de 16 Ko. Depuis Android 15, un appareil peut utiliser des pages de 16 Ko au lieu de
+          # 4 Ko, et son éditeur de liens dynamique refuse alors toute bibliothèque dont les segments
+          # LOAD sont alignés plus finement. Il suffit d'une : libmain.so déclare libvosk.so en
+          # `NEEDED`, donc une libvosk refusée emporte libmain, et l'application se ferme au lancement
+          # sans avoir rien affiché. C'est exactement ce qui arrivait avec la libvosk de la 0.3.47.
+          # La vérification porte sur le paquet fini : peu importe d'où vient le .so, personne ne peut
+          # en glisser un mal aligné sans que ce pas le voie.
+          probe="$RUNNER_TEMP/align"; rm -rf "$probe"; mkdir -p "$probe"
+          unzip -q -o "$apk" 'lib/*' -d "$probe"
+          misaligned=0
+          while IFS= read -r so; do
+            align="$(readelf -lW "$so" | awk '/LOAD/ {print $NF}' | sort -u | tr '\n' ' ' | sed 's/ $//')"
+            if [ "$align" = "0x4000" ]; then
+              echo "  $(basename "$so") : aligné sur 16 Ko"
+            else
+              echo "::error::$(basename "$so") est aligné sur $align : refusé par un appareil à pages de 16 Ko."
+              misaligned=1
+            fi
+          done < <(find "$probe" -name '*.so')
+          [ "$misaligned" -eq 0 ] || exit 1
           echo "contenu natif conforme : $apk"
 
       - name: Signer et nommer les paquets
@@ -320,9 +354,15 @@ jobs:
         run: |
           mkdir -p dist
           zipalign -p -f 4 "$APK_BUILT" "$RUNNER_TEMP/aligned.apk"
+          # `--v4-signing-enabled false` : sans cela apksigner dépose aussi un `.apk.idsig` à côté du
+          # paquet. Ce fichier n'est la signature de rien qu'on installe à la main — il ne sert qu'à
+          # `adb install --incremental` — mais il voyage dans l'archive téléchargée et laisse croire
+          # qu'il faut l'installer lui aussi. Les schémas v2 et v3, ceux dont dépend l'installation,
+          # restent actifs.
           apksigner sign \
             --ks "$KEYSTORE_FILE" --ks-pass "pass:$KEYSTORE_PASSWORD" \
             --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" \
+            --v4-signing-enabled false \
             --out "dist/Next-${VERSION_NAME}.apk" "$RUNNER_TEMP/aligned.apk"
           ls -l dist
 
