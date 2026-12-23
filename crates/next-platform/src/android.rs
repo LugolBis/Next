@@ -327,6 +327,50 @@ pub extern "C" fn Java_dev_dioxus_main_NextBackgroundService_nativeStopRequested
     }
 }
 
+/// Hands a crash report to the Kotlin side, which appends it to `crash.log` next to the app's data.
+///
+/// Rust's own panics never reach Android's crash dialog with anything readable in them: the process
+/// aborts and the message stays in the system log, which needs `adb` to read. Routing them through
+/// the same file as the Java handler means one place to look, on a phone, over a USB cable.
+pub fn record_crash(kind: &str, origin: &str, detail: &str) {
+    with_context(|env, context| {
+        let kind = env.new_string(kind)?;
+        let origin = env.new_string(origin)?;
+        let detail = env.new_string(detail)?;
+        env.call_static_method(
+            "dev/dioxus/main/NextApplication",
+            "record",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            &[
+                JValue::Object(context),
+                JValue::Object(&kind),
+                JValue::Object(&origin),
+                JValue::Object(&detail),
+            ],
+        )?;
+        Ok(())
+    });
+}
+
+/// Makes every Rust panic land in `crash.log`, then lets it carry on exactly as it would have.
+///
+/// Call it once, as early as the process allows. The previous hook still runs, so nothing about how
+/// the process dies changes — this only makes the reason legible without a cable and a toolchain.
+pub fn report_panics() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let location = match info.location() {
+            Some(at) => format!("{}:{}:{}", at.file(), at.line(), at.column()),
+            None => "emplacement inconnu".to_string(),
+        };
+        let message = info.to_string();
+        let backtrace = std::backtrace::Backtrace::force_capture().to_string();
+        log::error!("panique Rust à {location} : {message}");
+        record_crash("Rust", &location, &format!("{message}\n\n{backtrace}"));
+        previous(info);
+    }));
+}
+
 /// Every Android capability, assembled.
 pub fn capabilities() -> (
     Arc<dyn Vibrator>,

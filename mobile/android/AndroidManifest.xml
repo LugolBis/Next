@@ -29,6 +29,7 @@
          carries it across a reinstall or a new phone; it is the default, written here so that no later
          edit takes it away by accident. -->
     <application
+        android:name="dev.dioxus.main.NextApplication"
         android:hasCode="true"
         android:allowBackup="true"
         android:fullBackupOnly="true"
