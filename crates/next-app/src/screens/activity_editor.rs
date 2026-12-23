@@ -331,8 +331,8 @@ pub fn ActivityEditorScreen(activity_id: Option<String>) -> Element {
                     if !global_issues.is_empty() {
                         Pinned {
                             div { class: "column", style: "gap: 0.25rem; padding-top: 0.75rem;",
-                                for issue in global_issues {
-                                    IssueText { key: "{issue.message}", issue: issue.clone() }
+                                for (index , issue) in global_issues.into_iter().enumerate() {
+                                    IssueText { key: "{index}", issue: issue.clone() }
                                 }
                             }
                         }
@@ -751,8 +751,8 @@ fn DownloadDialog(
                 div { class: "bar indeterminate", div {} }
                 div { class: "muted", "Nouvelle vérification…" }
             } else {
-                for issue in prompt.issues.clone() {
-                    DownloadIssueRow { key: "{issue.source}{issue.error.message}", issue: issue.clone() }
+                for (index , issue) in prompt.issues.clone().into_iter().enumerate() {
+                    DownloadIssueRow { key: "{index}", issue: issue.clone() }
                 }
             }
         }
@@ -1003,9 +1003,9 @@ fn StepCard(
                             if targets.is_empty() {
                                 button { disabled: true, "Aucun autre emplacement" }
                             }
-                            for target in targets.clone() {
+                            for (index , target) in targets.clone().into_iter().enumerate() {
                                 button {
-                                    key: "{target.label}",
+                                    key: "{index}",
                                     onclick: {
                                         let id = step.id.clone();
                                         let target = target.clone();
@@ -1032,8 +1032,8 @@ fn StepCard(
             }
             // Errors stay visible even collapsed.
             if collapsed {
-                for issue in issues.clone() {
-                    IssueText { key: "{issue.message}", issue: issue.clone() }
+                for (index , issue) in issues.clone().into_iter().enumerate() {
+                    IssueText { key: "{index}", issue: issue.clone() }
                 }
             } else {
                 div { class: "column",
@@ -1090,8 +1090,8 @@ fn StepCard(
                             },
                         }
                     }
-                    for issue in issues.clone() {
-                        IssueText { key: "{issue.message}", issue: issue.clone() }
+                    for (index , issue) in issues.clone().into_iter().enumerate() {
+                        IssueText { key: "{index}", issue: issue.clone() }
                     }
                 }
             }
@@ -1169,9 +1169,9 @@ fn ParamField(
         if !variables.is_empty() {
             // Shortcuts: tap a variable to add it at the end of the field.
             div { class: "chips",
-                for name in variables {
+                for (index , name) in variables.into_iter().enumerate() {
                     button {
-                        key: "{name}",
+                        key: "{index}",
                         class: "chip",
                         onclick: {
                             let name = name.clone();

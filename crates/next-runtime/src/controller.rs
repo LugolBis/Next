@@ -149,8 +149,12 @@ impl RunController {
                     number,
                     ..StepState::default()
                 }),
-                TreeRow::Slot(SlotRow { owner: _, spec, depth }) => Some(StepState {
-                    id: spec.name.clone(),
+                TreeRow::Slot(SlotRow { owner, spec, depth }) => Some(StepState {
+                    // Le nom du slot ne suffit pas : « body » est celui de Loop, de Case et de Retry, donc
+                    // deux blocs de la même activity donnent deux lignes de même identifiant. Dioxus refuse
+                    // deux frères de même `key` et l'application s'arrête net. L'éditeur préfixe déjà par le
+                    // bloc propriétaire ; la ligne d'exécution fait pareil.
+                    id: format!("{}/{}", owner.id, spec.name),
                     label: spec.label.clone(),
                     depth,
                     kind: RowKind::Slot,
