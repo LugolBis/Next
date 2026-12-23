@@ -17,13 +17,16 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.IBinder
 import android.os.PowerManager
+import android.provider.MediaStore
 import android.provider.Settings
 
 typealias BuildConfig = com.next.app.BuildConfig
@@ -33,17 +36,30 @@ typealias BuildConfig = com.next.app.BuildConfig
  *
  * A phone shows "l'application s'est fermée" and keeps the reason to itself: reading it needs `adb`,
  * a cable and a computer set up for it. That is a lot to ask of someone who just wants to report a
- * bug, and without it a crash at startup is invisible from here. The handler below writes what
- * Android would have logged into `crash.log`, in the directory the app already keeps its data in —
- * which is plugged-in-over-USB reachable, and which the README documents.
+ * bug, and without it a crash at startup is invisible from here.
+ *
+ * **Where the report goes matters as much as writing it.** The app's own directory under
+ * `Android/data` is the natural place, and it is the wrong one: since Android 11 that tree is hidden
+ * from MTP and from every file manager, so a phone plugged into a computer shows nothing there at
+ * all. The report is therefore *also* published into **Download/Next**, through `MediaStore`, which
+ * needs no permission from Android 10 onwards and which a cable does show.
+ *
+ * A line is written at every start, not only on a crash. A file that exists and ends at "démarrage"
+ * says the process got this far and died later; no file at all says it died before `onCreate`, which
+ * means inside the dynamic linker. Those two need opposite fixes, and otherwise look identical.
  *
  * `Application.onCreate` runs before any activity class is even loaded, so this also catches a
- * failure while `WryActivity` loads the native library. What it cannot catch is a crash inside the
- * dynamic linker itself, which kills the process before a single line of ours runs.
+ * failure while `WryActivity` loads the native library.
  */
 class NextApplication : android.app.Application() {
     override fun onCreate() {
         super.onCreate()
+        // Proof of life, written before anything else can fail: see the note above on why an empty
+        // Download/Next after a crash is itself an answer.
+        try {
+            record(this, "Démarrage", "Application.onCreate", "Le processus a démarré.")
+        } catch (ignored: Throwable) {
+        }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             // Never let the reporting itself replace the crash: whatever happens here, the process
@@ -57,7 +73,10 @@ class NextApplication : android.app.Application() {
     }
 
     companion object {
-        /** Appends one report to `crash.log`, newest last, keeping the file to a sane size. */
+        /** The name the log takes in Download/Next. Plain `.txt` so any phone will open it. */
+        private const val LOG_NAME = "next-journal.txt"
+
+        /** Appends one report to the log, newest last, keeping the file to a sane size. */
         @JvmStatic
         fun record(context: Context, kind: String, origin: String, detail: String) {
             val directory = context.getExternalFilesDir(null) ?: context.filesDir ?: return
@@ -78,6 +97,43 @@ class NextApplication : android.app.Application() {
                     append("\n")
                 },
             )
+            publish(context, file.readText())
+        }
+
+        /**
+         * Copies the whole log into `Download/Next/next-journal.txt` — `DIRECTORY_DOWNLOADS` is
+         * spelled `Download`, singular — which is the one place a plugged-in phone actually shows.
+         *
+         * The row is deleted and written afresh rather than appended to: `MediaStore` would otherwise
+         * hand back `next-journal (1).txt`, and the file worth reading would be whichever of a
+         * growing pile happened to be newest.
+         */
+        private fun publish(context: Context, content: String) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                // Before Android 10, writing outside the app's own directory needed a permission the
+                // app does not ask for. On those versions `Android/data` is still visible over MTP,
+                // so the copy above is already reachable.
+                return
+            }
+            val resolver = context.contentResolver
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val folder = Environment.DIRECTORY_DOWNLOADS + "/Next"
+            try {
+                resolver.delete(
+                    collection,
+                    "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?",
+                    arrayOf(LOG_NAME, "$folder/"),
+                )
+            } catch (ignored: Throwable) {
+                // An older copy left behind is better than no new one.
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, LOG_NAME)
+                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
+            }
+            val uri = resolver.insert(collection, values) ?: return
+            resolver.openOutputStream(uri)?.use { it.write(content.toByteArray()) }
         }
     }
 }
