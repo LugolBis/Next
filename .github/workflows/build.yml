@@ -437,7 +437,7 @@ jobs:
           out="${{ steps.built.outputs.dir }}"
           cp web/manifest.webmanifest web/sw.js "$out/"
           mkdir -p "$out/icons"
-          cp web/icons/*.png "$out/icons/"
+          cp web/icons/*.png web/icons/*.svg "$out/icons/"
           python3 web/patch-index.py "$out/index.html" --build "${GITHUB_SHA::12}"
           # GitHub Pages ne sert pas les fichiers des dossiers commençant par un tiret bas sans ceci.
           touch "$out/.nojekyll"
@@ -454,6 +454,12 @@ jobs:
           for icon in 180 192 512; do
             test -f "$out/icons/next-$icon.png" || { echo "::error::Icône next-$icon.png manquante."; exit 1; }
           done
+          # Le favicon : c'est le logo du design, et il doit arriver jusqu'à la page.
+          test -f "$out/icons/next.svg" || { echo "::error::Favicon next.svg manquant."; exit 1; }
+          python3 -c "import sys,xml.etree.ElementTree as E; E.parse(sys.argv[1])" "$out/icons/next.svg" \
+            || { echo "::error::next.svg n'est pas un SVG valide."; exit 1; }
+          grep -q 'rel="icon" href="icons/next.svg"' "$out/index.html" \
+            || { echo "::error::Le favicon SVG n'est pas déclaré dans la page."; exit 1; }
           grep -q 'rel="manifest"' "$out/index.html" \
             || { echo "::error::Le manifeste n'est pas lié depuis la page."; exit 1; }
           grep -q 'apple-touch-icon' "$out/index.html" \
