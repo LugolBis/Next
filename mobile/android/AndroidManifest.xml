@@ -25,6 +25,14 @@
 
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- Since Android 11 an app only sees the packages it says it talks to: without this, the speech
+         engine is invisible and `speaker` stays silent. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <!-- The data lives in the app's own directory, which an update keeps. Auto Backup is what also
          carries it across a reinstall or a new phone; it is the default, written here so that no later
          edit takes it away by accident. -->
