@@ -493,8 +493,8 @@ Everything lives in [`.github/workflows/build.yml`](.github/workflows/build.yml)
 | **Vérifications** | every push and PR | `cargo fmt --check`, `cargo clippy -D warnings`, the whole test suite, and the persistence guard rails (no destructive migration, identifier unchanged, backup still declared) |
 | **Documentation** | push to `main` | Regenerates the skill from `next-catalog` and commits it if it moved |
 | **Android** | every push and PR | Fetches the NDK and `libvosk`, builds the APK with `dx`, signs it, then **verifies** the identifier, the version, the minimum Android release and the certificate fingerprint |
-| **Web** | every push and PR | Lints the whole workspace for `wasm32`, builds the page with `dx`, folds in the manifest, the icons and the service worker, then **verifies** that the page carries them |
-| **Mise en ligne** | push to `main`, tags | Publishes that page to GitHub Pages - which is the iPhone "install" |
+| **Web** | every push and PR | Lints the whole workspace for `wasm32`, builds the page with `dx` (in release on `main` and on a tag), folds in the manifest, the icons and the service worker, then **verifies** that the page carries them |
+| **Mise en ligne** | push to `main` | Publishes that page to GitHub Pages - which is the iPhone "install" |
 | **Release** | tag `vX.Y.Z` | Attaches the signed APK, and the page as a zip for self-hosting, to a GitHub Release |
 
 The version the package carries is the workspace version in `Cargo.toml`, since that is what `dx` writes
