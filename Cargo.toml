@@ -65,3 +65,13 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# The profile `dx` builds the web release with. It applies `strip` itself, before `wasm-bindgen`, and
+# since LLVM 23 (Rust 1.100) `strip = true` also removes the sections `wasm-bindgen` reads: the build
+# stopped on "`__wasm_bindgen_unstable` custom section is missing". Dropping the debug info alone
+# keeps them, for a page of the same size. Declaring the profile replaces the one `dx` makes up, so
+# its `opt-level` has to be repeated here.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "s"
+strip = "debuginfo"
