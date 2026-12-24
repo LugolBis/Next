@@ -13,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.0.0"
+version = "0.0.4"
 edition = "2021"
 rust-version = "1.82"
 license = "GPL-3.0-or-later"
@@ -32,16 +32,30 @@ anyhow = "1.0"
 async-trait = "0.1"
 # `wasmbind` is what makes `now()` read the browser's clock in the web build; on a phone or a
 # computer the feature adds nothing to the graph.
-chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde", "wasmbind"] }
+chrono = { version = "0.4", default-features = false, features = [
+    "std",
+    "clock",
+    "serde",
+    "wasmbind",
+] }
 chrono-tz = "0.10"
 futures = "0.3"
 log = "0.4"
 regex = "1.11"
-rust_decimal = { version = "1.43", default-features = false, features = ["std", "maths", "serde"] }
+rust_decimal = { version = "1.43", default-features = false, features = [
+    "std",
+    "maths",
+    "serde",
+] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
 thiserror = "2.0"
-tokio = { version = "1", default-features = false, features = ["rt", "sync", "time", "macros"] }
+tokio = { version = "1", default-features = false, features = [
+    "rt",
+    "sync",
+    "time",
+    "macros",
+] }
 # `js` gives the browser's own randomness, which `wasm32-unknown-unknown` has no other source for.
 uuid = { version = "1.11", features = ["v4", "js"] }
 
